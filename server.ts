@@ -5,6 +5,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { aiRouter } from './src/server/aiRoutes.ts';
 import { adminAuthRouter } from './src/server/adminAuthRoutes.ts';
+import { authRouter } from './src/server/authRoutes.ts';
+import { dbRouter } from './src/server/dbRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,8 +28,10 @@ async function startServer() {
     res.json({ ok: true, service: 'studygenius-ai' });
   });
 
+  app.use('/api/auth', authRouter);
   app.use('/api/ai', aiRouter);
   app.use('/api/admin-auth', adminAuthRouter);
+  app.use('/api/db', dbRouter);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

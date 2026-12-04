@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   BarChart3,
   BookOpen,
   CalendarClock,
@@ -13,6 +14,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquareText,
   RefreshCw,
@@ -20,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useStudyData } from '../hooks/useStudyData';
 
 interface NavItem {
   to: string;
@@ -52,9 +55,23 @@ const ADMIN_NAV: NavItem[] = [
 
 export default function WorkspaceLayout() {
   const { user, profile, isAdmin, signOut } = useAuth();
+  const { platformSettings } = useStudyData();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const isRouteEnabled = (to: string): boolean => {
+    if (to.startsWith('/app/exam-paper')) return platformSettings.enableExamPaperBuilder;
+    if (to.startsWith('/app/assistant')) return platformSettings.enableAssistant;
+    if (to.startsWith('/app/quizzes')) return platformSettings.enableQuizGenerator;
+    if (to.startsWith('/app/notes') || to.startsWith('/app/test-prep')) {
+      return platformSettings.enableNotesGenerator;
+    }
+    if (to.startsWith('/app/timetable')) return platformSettings.enableTimetableGenerator;
+    return true;
+  };
+
+  const isCurrentRouteEnabled = isRouteEnabled(location.pathname);
 
   const allItems = [...PLANNING_NAV, ...AI_TOOLS_NAV, ...ADMIN_NAV];
   const currentItem =
@@ -75,6 +92,7 @@ export default function WorkspaceLayout() {
       <div className="space-y-0.5">
         {items.map((item) => {
           const Icon = item.icon;
+          const enabled = isRouteEnabled(item.to);
           return (
             <NavLink
               key={item.to}
@@ -82,15 +100,22 @@ export default function WorkspaceLayout() {
               end={item.end}
               onClick={closeMobile ? () => setMobileNavOpen(false) : undefined}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                `flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                   isActive
                     ? 'bg-indigo-50 text-indigo-800'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                    : enabled
+                      ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      : 'text-slate-400 hover:bg-slate-50'
                 }`
               }
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {!enabled && (
+                <span className="text-[10px] font-mono text-slate-400 shrink-0">Paused</span>
+              )}
             </NavLink>
           );
         })}
@@ -216,20 +241,24 @@ export default function WorkspaceLayout() {
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-700" />
               Admin Dashboard
             </Link>
-            <Link
-              to="/app/exam-paper"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-700" />
-              Exam Paper
-            </Link>
-            <Link
-              to="/app/timetable"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
-            >
-              <CalendarClock className="w-3.5 h-3.5 text-indigo-700" />
-              Timetable
-            </Link>
+            {(isAdmin || platformSettings.enableExamPaperBuilder) && (
+              <Link
+                to="/app/exam-paper"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-700" />
+                Exam Paper
+              </Link>
+            )}
+            {(isAdmin || platformSettings.enableTimetableGenerator) && (
+              <Link
+                to="/app/timetable"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-indigo-700" />
+                Timetable
+              </Link>
+            )}
             <Link
               to="/app/library"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 whitespace-nowrap shrink-0"
@@ -239,7 +268,27 @@ export default function WorkspaceLayout() {
           </div>
         </header>
 
-        <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {platformSettings.announcementEnabled && platformSettings.announcementMessage.trim() && (
+            <div
+              className={`rounded-xl border px-4 py-3 flex items-start gap-3 text-xs print:hidden ${
+                platformSettings.announcementTone === 'critical'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : platformSettings.announcementTone === 'warning'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+              }`}
+            >
+              <Megaphone className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">
+                  {platformSettings.announcementTitle.trim() || 'Platform Announcement'}
+                </p>
+                <p className="mt-0.5 opacity-90">{platformSettings.announcementMessage}</p>
+              </div>
+            </div>
+          )}
+
           {profile?.accountStatus === 'suspended' && !isAdmin ? (
             <div className="bg-white border border-rose-200 rounded-xl p-8 max-w-lg mx-auto mt-10 text-center">
               <h2 className="font-display text-lg font-bold text-slate-900">
@@ -255,6 +304,33 @@ export default function WorkspaceLayout() {
               >
                 Sign Out
               </button>
+            </div>
+          ) : platformSettings.maintenanceMode && !isAdmin ? (
+            <div className="bg-white border border-amber-200 rounded-xl p-8 max-w-lg mx-auto mt-10 text-center">
+              <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto mb-3" />
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Workspace Maintenance in Progress
+              </h2>
+              <p className="text-sm text-slate-600 mt-2">
+                {platformSettings.maintenanceMessage ||
+                  'Scheduled platform maintenance is underway. Student workspaces will resume shortly.'}
+              </p>
+            </div>
+          ) : !isCurrentRouteEnabled && !isAdmin ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-8 max-w-lg mx-auto mt-10 text-center">
+              <AlertTriangle className="w-8 h-8 text-amber-600 mx-auto mb-3" />
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                {currentItem.label} Temporarily Paused
+              </h2>
+              <p className="text-sm text-slate-600 mt-2">
+                This module has been temporarily paused by the platform administrator. Your existing library, schedules, and progress remain safe.
+              </p>
+              <Link
+                to="/app"
+                className="inline-block mt-5 px-4 py-2 text-xs font-semibold text-white bg-indigo-700 rounded-lg hover:bg-indigo-800"
+              >
+                Return to Dashboard
+              </Link>
             </div>
           ) : (
             <Outlet />

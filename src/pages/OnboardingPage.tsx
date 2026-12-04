@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useStudyData } from '../hooks/useStudyData';
 import { DEFAULT_WEEKLY_SLOTS, saveAvailability, saveUserProfile } from '../services/studyDb';
 
 export default function OnboardingPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin, signOut } = useAuth();
+  const { platformSettings } = useStudyData();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(profile?.fullName || user?.displayName || '');
@@ -83,6 +85,36 @@ export default function OnboardingPage() {
       setSaving(false);
     }
   };
+
+  const registrationsPaused =
+    !platformSettings.allowNewRegistrations && !profile?.onboardingCompleted && !isAdmin;
+
+  if (registrationsPaused) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] py-16 px-6">
+        <div className="max-w-lg mx-auto bg-white border border-amber-200 rounded-xl p-8 text-center">
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 mb-2">
+            Registration Notice
+          </p>
+          <h1 className="font-display text-xl font-bold text-slate-900">
+            New Student Sign-Ups Paused
+          </h1>
+          <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+            New student registration and onboarding is currently paused by the platform administrator. Please check back later or contact your institution administrator.
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void signOut().then(() => navigate('/', { replace: true }))}
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
+            >
+              Sign Out &amp; Return Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] py-12 px-6">

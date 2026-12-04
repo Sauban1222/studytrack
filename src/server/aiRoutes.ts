@@ -1,10 +1,55 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth, type AuthRequest } from './firebaseAdmin.ts';
 import { generateOcrFromImage, generateStructuredJSON, Type } from './gemini.ts';
+import { getPlatformSettings } from './platformSettings.ts';
+
+const ADMIN_ACCOUNT_EMAIL = 'webdeveloper937@gmail.com';
 
 export const aiRouter = Router();
 aiRouter.use(requireAuth);
+aiRouter.use(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const isPrivileged =
+    req.user?.role === 'admin' ||
+    req.user?.role === 'super_admin' ||
+    (req.user?.email || '').toLowerCase() === ADMIN_ACCOUNT_EMAIL;
+  if (isPrivileged) {
+    next();
+    return;
+  }
+  const { settings } = await getPlatformSettings();
+  if (settings.maintenanceMode) {
+    res.status(503).json({ error: settings.maintenanceMessage });
+    return;
+  }
+  if (req.path === '/generate-timetable' || req.path === '/reschedule-session') {
+    if (!settings.enableTimetableGenerator) {
+      res.status(403).json({ error: 'Smart Timetable generation is currently paused by an administrator.' });
+      return;
+    }
+  } else if (req.path === '/generate-quiz') {
+    if (!settings.enableQuizGenerator) {
+      res.status(403).json({ error: 'Quiz Generator is currently paused by an administrator.' });
+      return;
+    }
+  } else if (req.path === '/generate-notes' || req.path === '/test-prep') {
+    if (!settings.enableNotesGenerator) {
+      res.status(403).json({ error: 'AI Notes generation is currently paused by an administrator.' });
+      return;
+    }
+  } else if (req.path === '/assistant') {
+    if (!settings.enableAssistant) {
+      res.status(403).json({ error: 'AI Study Assistant is currently paused by an administrator.' });
+      return;
+    }
+  } else if (req.path === '/generate-exam-paper') {
+    if (!settings.enableExamPaperBuilder) {
+      res.status(403).json({ error: 'Exam Paper Builder is currently paused by an administrator.' });
+      return;
+    }
+  }
+  next();
+});
 
 const AnalyzeBookSchema = z.object({
   fileName: z.string().min(1).max(200),
@@ -57,6 +102,7 @@ aiRouter.post('/analyze-book', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'You are an academic textbook structure analyzer. Extract only chapters, topics, definitions, formulas, key concepts, examples, figure/diagram references, and potential exam questions that are grounded in the supplied textbook passages. Never invent chapter names, formulas, definitions, or page numbers not supported by the text. If the text appears sparse, truncated, or unclear, set requiresReview=true.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/analyze-book' },
       prompt: `File name: ${fileName}\nTotal pages: ${totalPages}\nStudent education level: ${educationLevel || 'Not specified'}\nSubject hint: ${subjectHint || 'Detect from content'}\n\nTextbook excerpts:\n${combinedExcerpt}`,
       schema: {
         type: Type.OBJECT,
@@ -117,7 +163,10 @@ aiRouter.post('/ocr-page', async (req: AuthRequest, res) => {
       res.status(400).json({ error: 'Invalid OCR request payload.' });
       return;
     }
-    const text = await generateOcrFromImage(parsed.data);
+    const text = await generateOcrFromImage({
+      ...parsed.data,
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/ocr-page' },
+    });
     res.json({ text });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'OCR failed.';
@@ -318,6 +367,7 @@ RULES:
 6. Prioritize upcoming examinations (earliest examDate and highest priority first) and weaker quiz subjects.
 7. Include revision and practice sessions alongside chapter study.
 8. HONEST FEASIBILITY CHECK: Total available weekly minutes is ${totalAvailMinutes} mins while estimated pending chapter effort is ${totalRequiredMinutes} mins. If the upcoming exam workload cannot reasonably fit before exam dates or within available hours, set feasible=false, clearly explain the exact shortfall in conflictExplanation, and still schedule the highest-priority sessions that DO fit within availability.`,
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/generate-timetable' },
       prompt: JSON.stringify({
         weekStartDate,
         availability,
@@ -457,6 +507,7 @@ aiRouter.post('/reschedule-session', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'Find the earliest conflict-free time slot inside the student weeklySlots (excluding weeklyHolidays and already-occupied existingSessions) to reschedule the missed study session. Respect exam priorities.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/reschedule-session' },
       prompt: JSON.stringify({
         missedSession,
         weeklySlots,
@@ -531,6 +582,7 @@ aiRouter.post('/test-prep', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'You are an exam preparation specialist. Ground every definition, formula, and topic in the supplied textbook chapter data and passages first. Label each definition/formula as "textbook" if present in the supplied material or "supplementary" if added for clarity. Never fabricate page numbers.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/test-prep' },
       prompt: JSON.stringify({
         subject,
         bookTitle,
@@ -646,6 +698,7 @@ aiRouter.post('/generate-quiz', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'Generate an exam-grade quiz strictly based on the provided textbook chapter passages and topics. For mcq questions provide exactly 4 options. For true_false provide ["True", "False"]. For short_answer provide an empty options array and a concise model answer in correctAnswer.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/generate-quiz' },
       prompt: JSON.stringify({
         subject,
         bookTitle,
@@ -727,6 +780,7 @@ aiRouter.post('/generate-notes', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'Generate structured, high-clarity academic study notes grounded in the supplied textbook material. Format contentMarkdown with clean headings and bullet points suitable for both reading and PDF export.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/generate-notes' },
       prompt: JSON.stringify({
         noteType,
         subject,
@@ -794,6 +848,7 @@ aiRouter.post('/assistant', async (req: AuthRequest, res) => {
     }>({
       systemInstruction:
         'You are the StudyGenius AI Academic Assistant. Answer the student question primarily using the supplied textbook passages. ONLY cite page numbers and chapters that explicitly appear in the supplied passages (e.g., "Pages 12-15 · Chapter 2"). If any part of your explanation draws on general academic knowledge beyond the supplied passages, explicitly place a concise note in generalKnowledgeNote explaining what came from general knowledge.',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/assistant' },
       prompt: JSON.stringify({
         bookTitle,
         retrievedPassages: passages,
@@ -861,7 +916,8 @@ aiRouter.post('/analytics-recommendations', async (req: AuthRequest, res) => {
       }>;
     }>({
       systemInstruction:
-        'Provide 3 to 4 concrete, actionable study recommendations grounded strictly in the student metrics provided. targetRoute must be one of: "/app/timetable", "/app/quizzes", "/app/test-prep", "/app/revision", "/app/library", "/app/availability".',
+        'Provide 3 to 4 concrete, actionable study recommendations grounded strictly in the student metrics provided. targetRoute must be one of: "/student/study-planner", "/student/quizzes", "/student/test-preparation", "/student/revision", "/student/library", "/student/examinations".',
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/analytics-recommendations' },
       prompt: JSON.stringify(parsed.data),
       schema: {
         type: Type.OBJECT,
@@ -966,6 +1022,7 @@ REQUIREMENTS:
 3. Short questions should test concise definitions, derivations, conceptual reasoning, or brief calculations with clear markingPoints.
 4. Long questions should test structured problem solving, essays, proofs, or multi-part analysis with a clear markingRubric and thorough modelAnswer.
 5. Do not fabricate page numbers or textbook quotes not present in the supplied passages.`,
+      telemetry: { userId: req.user!.uid, userRole: req.user!.role, endpoint: '/api/ai/generate-exam-paper' },
       prompt: JSON.stringify({
         requestedTitle: data.title || `${data.subject} Examination Paper`,
         institution: data.institution || 'StudyGenius Academic Assessment',

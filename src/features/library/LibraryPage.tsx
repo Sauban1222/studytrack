@@ -50,7 +50,8 @@ interface AnalyzeBookResponse {
 
 export default function LibraryPage() {
   const { user, profile } = useAuth();
-  const { books } = useStudyData();
+  const { books, platformSettings } = useStudyData();
+  const maxUploadMb = Math.min(100, Math.max(5, platformSettings.maxUploadSizeMb || 50));
 
   const [subjectHint, setSubjectHint] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -138,8 +139,8 @@ export default function LibraryPage() {
       setUploadError('Please upload a PDF, TXT, or Markdown textbook/study document.');
       return;
     }
-    if (file.size > 50 * 1024 * 1024) {
-      setUploadError('File exceeds 50 MB limit. Please upload a smaller PDF.');
+    if (file.size > maxUploadMb * 1024 * 1024) {
+      setUploadError(`File exceeds ${maxUploadMb} MB limit. Please upload a smaller PDF.`);
       return;
     }
 
@@ -375,7 +376,7 @@ export default function LibraryPage() {
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
               Supports digital PDFs, scanned PDFs (via automatic Gemini OCR), and TXT/Markdown notes
-              up to 50 MB.
+              up to {maxUploadMb} MB.
             </p>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">

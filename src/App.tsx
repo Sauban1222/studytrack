@@ -22,7 +22,7 @@ import ExamPaperPage from './features/exam-paper/ExamPaperPage';
 import AdminPage from './features/admin/AdminPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading, profileLoading, profile } = useAuth();
+  const { user, loading, profileLoading, profile, isAdmin, adminSessionToken } = useAuth();
   const location = useLocation();
 
   if (loading || profileLoading) {
@@ -38,7 +38,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to={`/auth?redirect=${target}`} replace />;
   }
 
-  if (!profile?.onboardingCompleted && location.pathname !== '/onboarding') {
+  const isAdminRoute = location.pathname.startsWith('/app/admin');
+  if (!profile?.onboardingCompleted && location.pathname !== '/onboarding' && !(isAdminRoute && (isAdmin || adminSessionToken))) {
     return <Navigate to="/onboarding" replace />;
   }
 
@@ -69,6 +70,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/auth" element={<AuthPage />} />
+              <Route path="/app/admin" element={<AdminPage />} />
               <Route
                 path="/onboarding"
                 element={
@@ -97,7 +99,6 @@ export default function App() {
                 <Route path="revision" element={<RevisionPage />} />
                 <Route path="assistant" element={<AssistantPage />} />
                 <Route path="analytics" element={<AnalyticsPage />} />
-                <Route path="admin" element={<AdminPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

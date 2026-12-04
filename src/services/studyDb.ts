@@ -15,6 +15,13 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import {
+  dbApiFetch,
+  emitDbChanged,
+  getDbProvider,
+  type AdminBundle,
+  type StudentBundle,
+} from './dbClient';
 import type {
   ActivityLog,
   ActivityType,
@@ -28,12 +35,50 @@ import type {
   Examination,
   ManagedAccount,
   Note,
+  PlatformSettings,
   Quiz,
   RevisionTask,
   StudySession,
   Timetable,
   UserProfile,
 } from '../types/study';
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  announcementEnabled: false,
+  announcementTitle: '',
+  announcementMessage: '',
+  announcementTone: 'info',
+  maintenanceMode: false,
+  maintenanceMessage: 'Scheduled platform maintenance is underway. Student workspaces will resume shortly.',
+  allowNewRegistrations: false,
+  enableExamPaperBuilder: true,
+  enableAssistant: true,
+  enableQuizGenerator: true,
+  enableNotesGenerator: true,
+  enableTimetableGenerator: true,
+  maxUploadSizeMb: 50,
+  maxDailyAiRequests: 60,
+};
+
+export async function fetchPlatformSettings(): Promise<{
+  settings: PlatformSettings;
+  persistedInDb: boolean;
+}> {
+  try {
+    const res = await fetch('/api/db/public/settings');
+    if (!res.ok) return { settings: DEFAULT_PLATFORM_SETTINGS, persistedInDb: false };
+    const data = (await res.json()) as {
+      settings?: PlatformSettings;
+      persistedInDb?: boolean;
+    };
+    return {
+      settings: data.settings || DEFAULT_PLATFORM_SETTINGS,
+      persistedInDb: Boolean(data.persistedInDb),
+    };
+  } catch {
+    return { settings: DEFAULT_PLATFORM_SETTINGS, persistedInDb: false };
+  }
+}
 
 export const ADMIN_EMAIL = 'webdeveloper937@gmail.com';
 
@@ -53,6 +98,15 @@ function clampStrList(arr: string[] | undefined, maxItems: number, maxLen = 400)
     .slice(0, maxItems);
 }
 
+// --- Supabase Bundle Loaders ---
+export async function fetchStudentBundle(): Promise<StudentBundle> {
+  return dbApiFetch<StudentBundle>('/api/db/student/bundle');
+}
+
+export async function fetchAdminBundle(adminSessionToken?: string | null): Promise<AdminBundle> {
+  return dbApiFetch<AdminBundle>('/api/db/admin/bundle', { adminSessionToken });
+}
+
 // --- User Profile & Login Tracking ---
 export async function saveUserProfile(
   uid: string,
@@ -60,6 +114,27 @@ export async function saveUserProfile(
   data: Omit<UserProfile, 'uid' | 'email' | 'createdAt' | 'updatedAt'>,
   isNew: boolean
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/student/profile', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: clampStr(data.fullName, 120) || 'Student',
+        phone: clampStr(data.phone, 32),
+        educationLevel: clampStr(data.educationLevel, 60),
+        gradeOrClass: clampStr(data.gradeOrClass, 60),
+        subjects: clampStrList(data.subjects, 20, 80),
+        preferredLanguage: clampStr(data.preferredLanguage, 40) || 'English',
+        dailyStudyTargetHours: Math.min(16, Math.max(0.5, Number(data.dailyStudyTargetHours) || 2)),
+        learningPreferences: clampStr(data.learningPreferences, 500),
+        additionalInfo: clampStr(data.additionalInfo, 1000),
+        onboardingCompleted: Boolean(data.onboardingCompleted),
+        isNew,
+      }),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   const path = `users/${uid}`;
   const isBootstrappedAdmin = email.toLowerCase() === ADMIN_EMAIL;
   try {
@@ -109,6 +184,12 @@ export async function recordUserLogin(
   email: string,
   profile: UserProfile
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/student/login', { method: 'POST' });
+    emitDbChanged('student');
+    return;
+  }
+
   const path = `users/${uid}`;
   const isBootstrappedAdmin = email.toLowerCase() === ADMIN_EMAIL;
   try {
@@ -133,6 +214,15 @@ export async function logActivity(
   subject = '',
   minutesSpent = 0
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/student/activity', {
+      method: 'POST',
+      body: JSON.stringify({ activityType, title, subject, minutesSpent }),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   const id = makeId('act');
   const path = `activityLogs/${id}`;
   try {
@@ -202,6 +292,15 @@ export async function createBookWithExtraction(params: {
     content: string;
   }>;
 }): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/student/books', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+    emitDbChanged('all');
+    return;
+  }
+
   const { userId, bookId } = params;
   try {
     await setDoc(doc(db, 'books', bookId), {
@@ -277,6 +376,15 @@ export async function updateBookMetadata(
   bookId: string,
   updates: { title: string; subject: string; author: string; educationLevel: string }
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/books/${encodeURIComponent(bookId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'books', bookId), {
       title: clampStr(updates.title, 200),
@@ -290,7 +398,20 @@ export async function updateBookMetadata(
   }
 }
 
-export async function deleteBookAndSubcollections(userId: string, bookId: string): Promise<void> {
+export async function deleteBookAndSubcollections(
+  userId: string,
+  bookId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    const endpoint = adminSessionToken
+      ? `/api/db/admin/books/${encodeURIComponent(bookId)}`
+      : `/api/db/student/books/${encodeURIComponent(bookId)}`;
+    await dbApiFetch(endpoint, { method: 'DELETE', adminSessionToken });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     const chSnap = await getDocs(
       query(collection(db, 'books', bookId, 'chapters'), where('userId', '==', userId))
@@ -308,7 +429,19 @@ export async function deleteBookAndSubcollections(userId: string, bookId: string
   }
 }
 
-export async function fetchBookChapters(userId: string, bookId: string): Promise<BookChapter[]> {
+export async function fetchBookChapters(
+  userId: string,
+  bookId: string,
+  adminSessionToken?: string | null
+): Promise<BookChapter[]> {
+  if ((await getDbProvider()) === 'supabase') {
+    const endpoint = adminSessionToken
+      ? `/api/db/admin/books/${encodeURIComponent(bookId)}/chapters`
+      : `/api/db/student/books/${encodeURIComponent(bookId)}/chapters`;
+    const res = await dbApiFetch<{ chapters: BookChapter[] }>(endpoint, { adminSessionToken });
+    return res.chapters || [];
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'books', bookId, 'chapters'), where('userId', '==', userId))
@@ -322,6 +455,13 @@ export async function fetchBookChapters(userId: string, bookId: string): Promise
 }
 
 export async function fetchBookChunks(userId: string, bookId: string): Promise<DocumentChunk[]> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ chunks: DocumentChunk[] }>(
+      `/api/db/student/books/${encodeURIComponent(bookId)}/chunks`
+    );
+    return res.chunks || [];
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'books', bookId, 'chunks'), where('userId', '==', userId))
@@ -342,6 +482,18 @@ export async function toggleChapterCompletion(
   allChaptersCount: number,
   newCompletedCount: number
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(
+      `/api/db/student/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}/completion`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ completed, confidenceLevel, allChaptersCount, newCompletedCount }),
+      }
+    );
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'books', bookId, 'chapters', chapterId), {
       completed,
@@ -380,6 +532,18 @@ export async function updateChapterDetails(
     | 'potentialQuestions'
   >
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(
+      `/api/db/student/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(chapter),
+      }
+    );
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'books', bookId, 'chapters', chapterId), {
       chapterNumber: Math.max(1, chapter.chapterNumber),
@@ -430,6 +594,15 @@ export async function saveAvailability(
   data: Omit<AvailabilityProfile, 'userId' | 'createdAt' | 'updatedAt'>,
   isNew: boolean
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/student/availability', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   const path = `availability/${userId}`;
   try {
     if (isNew) {
@@ -490,6 +663,15 @@ export async function createExamination(
   userId: string,
   exam: Omit<Examination, 'id' | 'userId' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/examinations', {
+      method: 'POST',
+      body: JSON.stringify(exam),
+    });
+    emitDbChanged('student');
+    return res.id;
+  }
+
   const id = makeId('exam');
   try {
     await setDoc(doc(db, 'examinations', id), {
@@ -515,6 +697,14 @@ export async function createExamination(
 }
 
 export async function deleteExamination(examId: string): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/examinations/${encodeURIComponent(examId)}`, {
+      method: 'DELETE',
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'examinations', examId));
   } catch (err) {
@@ -578,6 +768,15 @@ export async function saveGeneratedTimetable(params: {
     notes: string;
   }>;
 }): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/timetables', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+    emitDbChanged('student');
+    return res.id;
+  }
+
   const { userId } = params;
   const timetableId = makeId('tt');
   const totalPlannedMinutes = params.sessions
@@ -585,7 +784,6 @@ export async function saveGeneratedTimetable(params: {
     .reduce((sum, s) => sum + s.durationMinutes, 0);
 
   try {
-    // Delete previous planned sessions so regeneration replaces cleanly without duplicates
     const existingSessSnap = await getDocs(
       query(collection(db, 'studySessions'), where('userId', '==', userId))
     );
@@ -652,6 +850,23 @@ export async function updateSessionStatus(
   status: StudySession['status'],
   notes?: string
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/sessions/${encodeURIComponent(session.id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status,
+        notes: notes ?? session.notes,
+        sessionType: session.sessionType,
+        subject: session.subject,
+        chapterTitle: session.chapterTitle,
+        topic: session.topic,
+        durationMinutes: session.durationMinutes,
+      }),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'studySessions', session.id), {
       status,
@@ -693,6 +908,15 @@ export async function updateSessionSchedule(
     | 'notes'
   >
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'studySessions', sessionId), {
       dayOfWeek: clampStr(updates.dayOfWeek, 20),
@@ -718,6 +942,14 @@ export async function updateSessionSchedule(
 }
 
 export async function deleteStudySession(sessionId: string): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'studySessions', sessionId));
   } catch (err) {
@@ -741,6 +973,15 @@ export async function createQuizRecord(
   userId: string,
   quiz: Omit<Quiz, 'id' | 'userId' | 'answers' | 'score' | 'percentage' | 'weakTopics' | 'recommendations' | 'status' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/quizzes', {
+      method: 'POST',
+      body: JSON.stringify(quiz),
+    });
+    emitDbChanged('all');
+    return res.id;
+  }
+
   const id = makeId('quiz');
   try {
     await setDoc(doc(db, 'quizzes', id), {
@@ -781,6 +1022,23 @@ export async function submitQuizAttempt(
   weakTopics: string[],
   recommendations: string[]
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/quizzes/${encodeURIComponent(quiz.id)}/attempt`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        answers,
+        score,
+        percentage,
+        weakTopics,
+        recommendations,
+        subject: quiz.subject,
+        totalQuestions: quiz.totalQuestions,
+      }),
+    });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'quizzes', quiz.id), {
       answers: answers.slice(0, 30),
@@ -819,6 +1077,15 @@ export async function createNoteRecord(
   userId: string,
   note: Omit<Note, 'id' | 'userId' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/notes', {
+      method: 'POST',
+      body: JSON.stringify(note),
+    });
+    emitDbChanged('student');
+    return res.id;
+  }
+
   const id = makeId('note');
   try {
     await setDoc(doc(db, 'notes', id), {
@@ -852,6 +1119,15 @@ export async function updateNoteContent(
   noteId: string,
   updates: Pick<Note, 'title' | 'contentMarkdown' | 'definitions' | 'formulas' | 'importantQuestions'>
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/notes/${encodeURIComponent(noteId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'notes', noteId), {
       title: clampStr(updates.title, 200),
@@ -867,6 +1143,14 @@ export async function updateNoteContent(
 }
 
 export async function deleteNoteRecord(noteId: string): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/notes/${encodeURIComponent(noteId)}`, {
+      method: 'DELETE',
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'notes', noteId));
   } catch (err) {
@@ -914,6 +1198,15 @@ export async function createRevisionTask(
   userId: string,
   task: Omit<RevisionTask, 'id' | 'userId' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/revision-tasks', {
+      method: 'POST',
+      body: JSON.stringify(task),
+    });
+    emitDbChanged('student');
+    return res.id;
+  }
+
   const id = makeId('rev');
   try {
     await setDoc(doc(db, 'revisionTasks', id), {
@@ -945,6 +1238,33 @@ export async function completeRevisionAndScheduleNext(
   task: RevisionTask,
   newConfidence: number
 ): Promise<void> {
+  let nextTask: { stage: number; intervalDays: number; dueDate: string } | null = null;
+  if (task.stage < 6) {
+    const nextStage = task.stage + 1;
+    const intervalDays = computeNextRevisionInterval(
+      nextStage,
+      task.difficulty,
+      task.lastQuizScore,
+      newConfidence
+    );
+    const nextDate = new Date();
+    nextDate.setDate(nextDate.getDate() + intervalDays);
+    nextTask = {
+      stage: nextStage,
+      intervalDays,
+      dueDate: nextDate.toISOString().slice(0, 10),
+    };
+  }
+
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/revision-tasks/${encodeURIComponent(task.id)}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ newConfidence, nextTask }),
+    });
+    emitDbChanged('student');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'revisionTasks', task.id), {
       confidence: Math.min(5, Math.max(1, newConfidence)),
@@ -960,25 +1280,16 @@ export async function completeRevisionAndScheduleNext(
       25
     );
 
-    if (task.stage < 6) {
-      const nextStage = task.stage + 1;
-      const intervalDays = computeNextRevisionInterval(
-        nextStage,
-        task.difficulty,
-        task.lastQuizScore,
-        newConfidence
-      );
-      const nextDate = new Date();
-      nextDate.setDate(nextDate.getDate() + intervalDays);
+    if (nextTask) {
       await createRevisionTask(userId, {
         bookId: task.bookId,
         bookTitle: task.bookTitle,
         chapterId: task.chapterId,
         chapterTitle: task.chapterTitle,
         subject: task.subject,
-        stage: nextStage,
-        intervalDays,
-        dueDate: nextDate.toISOString().slice(0, 10),
+        stage: nextTask.stage,
+        intervalDays: nextTask.intervalDays,
+        dueDate: nextTask.dueDate,
         difficulty: task.difficulty,
         lastQuizScore: task.lastQuizScore,
         confidence: newConfidence,
@@ -1015,6 +1326,15 @@ export async function saveAssistantMessage(
   userId: string,
   msg: Omit<AssistantMessage, 'id' | 'userId' | 'createdAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/assistant-messages', {
+      method: 'POST',
+      body: JSON.stringify(msg),
+    });
+    emitDbChanged('student');
+    return res.id;
+  }
+
   const id = makeId('msg');
   try {
     await setDoc(doc(db, 'assistantMessages', id), {
@@ -1081,6 +1401,15 @@ export async function createExamPaper(
   authorName: string,
   paper: Omit<ExamPaper, 'id' | 'userId' | 'authorName' | 'createdAt' | 'updatedAt'>
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/student/exam-papers', {
+      method: 'POST',
+      body: JSON.stringify({ ...paper, authorName }),
+    });
+    emitDbChanged('all');
+    return res.id;
+  }
+
   const id = makeId('paper');
   try {
     await setDoc(doc(db, 'examPapers', id), {
@@ -1121,6 +1450,15 @@ export async function updateExamPaperMeta(
   paperId: string,
   updates: { title: string; institution: string; instructions: string }
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/student/exam-papers/${encodeURIComponent(paperId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'examPapers', paperId), {
       title: clampStr(updates.title, 200) || 'Exam Paper',
@@ -1133,7 +1471,19 @@ export async function updateExamPaperMeta(
   }
 }
 
-export async function deleteExamPaper(paperId: string): Promise<void> {
+export async function deleteExamPaper(
+  paperId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    const endpoint = adminSessionToken
+      ? `/api/db/admin/exam-papers/${encodeURIComponent(paperId)}`
+      : `/api/db/student/exam-papers/${encodeURIComponent(paperId)}`;
+    await dbApiFetch(endpoint, { method: 'DELETE', adminSessionToken });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'examPapers', paperId));
   } catch (err) {
@@ -1162,8 +1512,19 @@ export function subscribeManagedAccounts(
 
 export async function createManagedAccount(
   createdBy: string,
-  data: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  data: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+  adminSessionToken?: string | null
 ): Promise<string> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ id: string }>('/api/db/admin/managed-accounts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return res.id;
+  }
+
   const id = makeId('acc');
   try {
     await setDoc(doc(db, 'managedAccounts', id), {
@@ -1191,8 +1552,19 @@ export async function createManagedAccount(
 
 export async function updateManagedAccount(
   accountId: string,
-  updates: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  updates: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+  adminSessionToken?: string | null
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/managed-accounts/${encodeURIComponent(accountId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'managedAccounts', accountId), {
       fullName: clampStr(updates.fullName, 120) || 'Person',
@@ -1213,7 +1585,19 @@ export async function updateManagedAccount(
   }
 }
 
-export async function deleteManagedAccount(accountId: string): Promise<void> {
+export async function deleteManagedAccount(
+  accountId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/managed-accounts/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, 'managedAccounts', accountId));
   } catch (err) {
@@ -1238,6 +1622,13 @@ export function subscribeAllUsersAdmin(onData: (users: UserProfile[]) => void): 
 }
 
 export async function fetchBookById(bookId: string): Promise<Book | null> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ book: Book | null }>(
+      `/api/db/student/books/${encodeURIComponent(bookId)}`
+    );
+    return res.book;
+  }
+
   try {
     const snap = await getDoc(doc(db, 'books', bookId));
     return snap.exists() ? (snap.data() as Book) : null;
@@ -1251,14 +1642,56 @@ export async function updateUserAccountAdmin(
   updates: {
     role: 'student' | 'admin';
     accountStatus: 'active' | 'suspended';
+    fullName?: string;
+    educationLevel?: string;
+    gradeOrClass?: string;
+    dailyStudyTargetHours?: number;
+    subjects?: string[];
+    onboardingCompleted?: boolean;
     loginCount?: number;
     lastLoginAt?: unknown;
-  }
+  },
+  adminSessionToken?: string | null
 ): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/users/${encodeURIComponent(uid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        role: updates.role,
+        accountStatus: updates.accountStatus,
+        ...(updates.fullName !== undefined ? { fullName: updates.fullName } : {}),
+        ...(updates.educationLevel !== undefined ? { educationLevel: updates.educationLevel } : {}),
+        ...(updates.gradeOrClass !== undefined ? { gradeOrClass: updates.gradeOrClass } : {}),
+        ...(updates.dailyStudyTargetHours !== undefined
+          ? { dailyStudyTargetHours: updates.dailyStudyTargetHours }
+          : {}),
+        ...(updates.subjects !== undefined ? { subjects: updates.subjects } : {}),
+        ...(updates.onboardingCompleted !== undefined
+          ? { onboardingCompleted: updates.onboardingCompleted }
+          : {}),
+      }),
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+
   try {
     await updateDoc(doc(db, 'users', uid), {
       role: updates.role,
       accountStatus: updates.accountStatus,
+      ...(updates.fullName !== undefined ? { fullName: clampStr(updates.fullName, 120) } : {}),
+      ...(updates.educationLevel !== undefined
+        ? { educationLevel: clampStr(updates.educationLevel, 60) }
+        : {}),
+      ...(updates.gradeOrClass !== undefined ? { gradeOrClass: clampStr(updates.gradeOrClass, 60) } : {}),
+      ...(updates.dailyStudyTargetHours !== undefined
+        ? { dailyStudyTargetHours: updates.dailyStudyTargetHours }
+        : {}),
+      ...(updates.subjects !== undefined ? { subjects: clampStrList(updates.subjects, 20, 80) } : {}),
+      ...(updates.onboardingCompleted !== undefined
+        ? { onboardingCompleted: updates.onboardingCompleted }
+        : {}),
       loginCount: typeof updates.loginCount === 'number' ? updates.loginCount : 1,
       lastLoginAt: updates.lastLoginAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1266,6 +1699,333 @@ export async function updateUserAccountAdmin(
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
   }
+}
+
+export async function deleteUserAdmin(
+  uid: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/users/${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+  await deleteDoc(doc(db, 'users', uid));
+}
+
+export async function bulkCreateManagedAccounts(
+  accounts: Array<Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>>,
+  adminSessionToken?: string | null
+): Promise<number> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ inserted: number }>('/api/db/admin/managed-accounts/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ accounts }),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return res.inserted;
+  }
+
+  for (const acc of accounts) {
+    await createManagedAccount('admin-vault', acc, adminSessionToken);
+  }
+  return accounts.length;
+}
+
+export async function bulkUpdateManagedAccountsStatus(
+  ids: string[],
+  status: 'active' | 'pending' | 'suspended',
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/admin/managed-accounts/bulk-status', {
+      method: 'PATCH',
+      body: JSON.stringify({ ids, status }),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+  const batch = writeBatch(db);
+  ids.forEach((id) => batch.update(doc(db, 'managedAccounts', id), { status, updatedAt: serverTimestamp() }));
+  await batch.commit();
+}
+
+export async function bulkDeleteManagedAccounts(
+  ids: string[],
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/admin/managed-accounts/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+  const batch = writeBatch(db);
+  ids.forEach((id) => batch.delete(doc(db, 'managedAccounts', id)));
+  await batch.commit();
+}
+
+export async function fetchBookChunksAdmin(
+  userId: string,
+  bookId: string,
+  adminSessionToken?: string | null
+): Promise<DocumentChunk[]> {
+  if ((await getDbProvider()) === 'supabase') {
+    const res = await dbApiFetch<{ chunks: DocumentChunk[] }>(
+      `/api/db/admin/books/${encodeURIComponent(bookId)}/chunks`,
+      { adminSessionToken }
+    );
+    return res.chunks || [];
+  }
+  return fetchBookChunks(userId, bookId);
+}
+
+export async function updateBookAdmin(
+  bookId: string,
+  updates: {
+    title: string;
+    subject: string;
+    author: string;
+    educationLevel: string;
+    processingStatus: Book['processingStatus'];
+    requiresReview?: boolean;
+    summary: string;
+  },
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/books/${encodeURIComponent(bookId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await updateDoc(doc(db, 'books', bookId), {
+    title: clampStr(updates.title, 200),
+    subject: clampStr(updates.subject, 100),
+    author: clampStr(updates.author, 120),
+    educationLevel: clampStr(updates.educationLevel, 60),
+    processingStatus: updates.processingStatus,
+    requiresReview: updates.requiresReview ?? updates.processingStatus === 'needs_review',
+    summary: clampStr(updates.summary, 4000),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateChapterAdmin(
+  bookId: string,
+  chapterId: string,
+  updates: {
+    title?: string;
+    pageRange?: string;
+    difficulty?: 'easy' | 'medium' | 'hard';
+    estimatedMinutes?: number;
+    completed?: boolean;
+    topics?: string[];
+  },
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(
+      `/api/db/admin/books/${encodeURIComponent(bookId)}/chapters/${encodeURIComponent(chapterId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+        adminSessionToken,
+      }
+    );
+    emitDbChanged('all');
+    return;
+  }
+  await updateDoc(doc(db, 'books', bookId, 'chapters', chapterId), {
+    ...updates,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function updateExamPaperAdmin(
+  paperId: string,
+  updates: {
+    title: string;
+    institution: string;
+    subject: string;
+    difficulty: 'easy' | 'balanced' | 'hard';
+    instructions: string;
+  },
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/exam-papers/${encodeURIComponent(paperId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await updateDoc(doc(db, 'examPapers', paperId), {
+    title: clampStr(updates.title, 200),
+    institution: clampStr(updates.institution, 160),
+    subject: clampStr(updates.subject, 100),
+    difficulty: updates.difficulty,
+    instructions: clampStr(updates.instructions, 1500),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteQuizAdmin(
+  quizId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/quizzes/${encodeURIComponent(quizId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'quizzes', quizId));
+}
+
+export async function deleteNoteAdmin(
+  noteId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/notes/${encodeURIComponent(noteId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'notes', noteId));
+}
+
+export async function deleteExaminationAdmin(
+  examId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/examinations/${encodeURIComponent(examId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'examinations', examId));
+}
+
+export async function updateSessionStatusAdmin(
+  sessionId: string,
+  status: StudySession['status'],
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await updateDoc(doc(db, 'studySessions', sessionId), {
+    status,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteSessionAdmin(
+  sessionId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'studySessions', sessionId));
+}
+
+export async function deleteTimetableAdmin(
+  timetableId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/timetables/${encodeURIComponent(timetableId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'timetables', timetableId));
+}
+
+export async function deleteRevisionTaskAdmin(
+  taskId: string,
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch(`/api/db/admin/revision-tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+      adminSessionToken,
+    });
+    emitDbChanged('all');
+    return;
+  }
+  await deleteDoc(doc(db, 'revisionTasks', taskId));
+}
+
+export async function pruneActivityLogsAdmin(
+  mode: 'older_than_30d' | 'all',
+  adminSessionToken?: string | null
+): Promise<void> {
+  if ((await getDbProvider()) === 'supabase') {
+    await dbApiFetch('/api/db/admin/activity-logs/prune', {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+      adminSessionToken,
+    });
+    emitDbChanged('admin');
+    return;
+  }
+  const snap = await getDocs(collection(db, 'activityLogs'));
+  const batch = writeBatch(db);
+  snap.docs.forEach((d) => batch.delete(d.ref));
+  await batch.commit();
+}
+
+export async function savePlatformSettingsAdmin(
+  settings: PlatformSettings,
+  adminSessionToken?: string | null
+): Promise<{ settings: PlatformSettings; persistedInDb: boolean }> {
+  const res = await dbApiFetch<{ settings: PlatformSettings; persistedInDb: boolean }>(
+    '/api/db/admin/settings',
+    {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+      adminSessionToken,
+    }
+  );
+  emitDbChanged('settings');
+  return res;
 }
 
 export function subscribeAllBooksAdmin(onData: (books: Book[]) => void): Unsubscribe {
