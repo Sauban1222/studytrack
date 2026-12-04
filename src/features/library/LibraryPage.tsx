@@ -204,6 +204,8 @@ export default function LibraryPage() {
 
       await createBookWithExtraction({
         userId: user.uid,
+        uploaderName: profile?.fullName || user.displayName || 'Student',
+        uploaderEmail: user.email || '',
         bookId,
         title: analysis.title || file.name.replace(/\.[^.]+$/, ''),
         subject: subjectHint.trim() || analysis.subject || 'General Studies',

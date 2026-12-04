@@ -9,6 +9,10 @@ export interface UserProfile {
   dailyStudyTargetHours: number;
   learningPreferences: string;
   onboardingCompleted: boolean;
+  role?: 'student' | 'admin';
+  accountStatus?: 'active' | 'suspended';
+  loginCount?: number;
+  lastLoginAt?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -19,6 +23,8 @@ export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 export interface Book {
   id: string;
   userId: string;
+  uploaderName?: string;
+  uploaderEmail?: string;
   title: string;
   subject: string;
   author: string;
@@ -264,7 +270,9 @@ export type ActivityType =
   | 'note_generated'
   | 'revision_completed'
   | 'exam_added'
-  | 'timetable_generated';
+  | 'timetable_generated'
+  | 'paper_generated'
+  | 'login';
 
 export interface ActivityLog {
   id: string;
@@ -274,4 +282,69 @@ export interface ActivityLog {
   subject: string;
   minutesSpent: number;
   createdAt?: unknown;
+}
+
+export interface ManagedAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  studentCode: string;
+  accessKey: string;
+  role: 'student' | 'instructor' | 'admin';
+  educationLevel: string;
+  gradeOrClass: string;
+  subjects: string[];
+  status: 'active' | 'pending' | 'suspended';
+  notes: string;
+  lastSeenAt: string;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ExamPaperMcq {
+  number: number;
+  question: string;
+  options: string[];
+  correctAnswer: string;
+  explanation: string;
+  marks: number;
+}
+
+export interface ExamPaperShortQuestion {
+  number: number;
+  question: string;
+  modelAnswer: string;
+  markingPoints: string;
+  marks: number;
+}
+
+export interface ExamPaperLongQuestion {
+  number: number;
+  question: string;
+  modelAnswer: string;
+  markingRubric: string;
+  marks: number;
+}
+
+export interface ExamPaper {
+  id: string;
+  userId: string;
+  authorName: string;
+  title: string;
+  institution: string;
+  subject: string;
+  bookId: string;
+  bookTitle: string;
+  chapterTitles: string[];
+  customPrompt: string;
+  difficulty: 'easy' | 'balanced' | 'hard';
+  durationMinutes: number;
+  totalMarks: number;
+  instructions: string;
+  mcqs: ExamPaperMcq[];
+  shortQuestions: ExamPaperShortQuestion[];
+  longQuestions: ExamPaperLongQuestion[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }

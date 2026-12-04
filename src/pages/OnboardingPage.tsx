@@ -48,6 +48,10 @@ export default function OnboardingPage() {
           dailyStudyTargetHours: Number(dailyStudyTargetHours) || 3,
           learningPreferences,
           onboardingCompleted: true,
+          role: profile?.role,
+          accountStatus: profile?.accountStatus,
+          loginCount: profile?.loginCount,
+          lastLoginAt: profile?.lastLoginAt,
         },
         !profile
       );

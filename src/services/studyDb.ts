@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -23,7 +24,9 @@ import type {
   BookChapter,
   DayOfWeek,
   DocumentChunk,
+  ExamPaper,
   Examination,
+  ManagedAccount,
   Note,
   Quiz,
   RevisionTask,
@@ -31,6 +34,8 @@ import type {
   Timetable,
   UserProfile,
 } from '../types/study';
+
+export const ADMIN_EMAIL = 'webdeveloper937@gmail.com';
 
 export function makeId(prefix = 'id'): string {
   const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
@@ -48,7 +53,7 @@ function clampStrList(arr: string[] | undefined, maxItems: number, maxLen = 400)
     .slice(0, maxItems);
 }
 
-// --- User Profile ---
+// --- User Profile & Login Tracking ---
 export async function saveUserProfile(
   uid: string,
   email: string,
@@ -56,6 +61,7 @@ export async function saveUserProfile(
   isNew: boolean
 ): Promise<void> {
   const path = `users/${uid}`;
+  const isBootstrappedAdmin = email.toLowerCase() === ADMIN_EMAIL;
   try {
     if (isNew) {
       await setDoc(doc(db, 'users', uid), {
@@ -69,6 +75,10 @@ export async function saveUserProfile(
         dailyStudyTargetHours: Math.min(16, Math.max(0.5, Number(data.dailyStudyTargetHours) || 2)),
         learningPreferences: clampStr(data.learningPreferences, 500),
         onboardingCompleted: Boolean(data.onboardingCompleted),
+        role: isBootstrappedAdmin ? 'admin' : 'student',
+        accountStatus: 'active',
+        loginCount: 1,
+        lastLoginAt: serverTimestamp(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -82,11 +92,36 @@ export async function saveUserProfile(
         dailyStudyTargetHours: Math.min(16, Math.max(0.5, Number(data.dailyStudyTargetHours) || 2)),
         learningPreferences: clampStr(data.learningPreferences, 500),
         onboardingCompleted: Boolean(data.onboardingCompleted),
+        role: data.role ?? (isBootstrappedAdmin ? 'admin' : 'student'),
+        accountStatus: data.accountStatus ?? 'active',
+        loginCount: typeof data.loginCount === 'number' ? data.loginCount : 1,
+        lastLoginAt: data.lastLoginAt ?? serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
     handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function recordUserLogin(
+  uid: string,
+  email: string,
+  profile: UserProfile
+): Promise<void> {
+  const path = `users/${uid}`;
+  const isBootstrappedAdmin = email.toLowerCase() === ADMIN_EMAIL;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      role: profile.role ?? (isBootstrappedAdmin ? 'admin' : 'student'),
+      accountStatus: profile.accountStatus ?? 'active',
+      loginCount: Math.min(100000, Math.max(1, (profile.loginCount ?? 0) + 1)),
+      lastLoginAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(uid, 'login', `Signed in (${clampStr(email, 120)})`, 'Account', 0);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
@@ -133,6 +168,8 @@ export function subscribeUserBooks(
 
 export async function createBookWithExtraction(params: {
   userId: string;
+  uploaderName?: string;
+  uploaderEmail?: string;
   bookId: string;
   title: string;
   subject: string;
@@ -170,6 +207,8 @@ export async function createBookWithExtraction(params: {
     await setDoc(doc(db, 'books', bookId), {
       id: bookId,
       userId,
+      uploaderName: clampStr(params.uploaderName, 120) || 'Student',
+      uploaderEmail: clampStr(params.uploaderEmail, 254),
       title: clampStr(params.title, 200) || 'Untitled Textbook',
       subject: clampStr(params.subject, 100) || 'General Studies',
       author: clampStr(params.author, 120),
@@ -1003,6 +1042,278 @@ export function subscribeActivityLogs(
   const q = query(collection(db, 'activityLogs'), where('userId', '==', userId));
   return onSnapshot(
     q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as ActivityLog);
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'activityLogs')
+  );
+}
+
+// --- Exam Papers (AI-Generated Assessments) ---
+export function subscribeExamPapers(
+  userId: string,
+  onData: (papers: ExamPaper[]) => void
+): Unsubscribe {
+  const q = query(collection(db, 'examPapers'), where('userId', '==', userId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as ExamPaper);
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'examPapers')
+  );
+}
+
+export async function createExamPaper(
+  userId: string,
+  authorName: string,
+  paper: Omit<ExamPaper, 'id' | 'userId' | 'authorName' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const id = makeId('paper');
+  try {
+    await setDoc(doc(db, 'examPapers', id), {
+      id,
+      userId,
+      authorName: clampStr(authorName, 120) || 'Student',
+      title: clampStr(paper.title, 200) || `${paper.subject} Exam Paper`,
+      institution: clampStr(paper.institution, 160),
+      subject: clampStr(paper.subject, 100) || 'General Studies',
+      bookId: clampStr(paper.bookId, 128),
+      bookTitle: clampStr(paper.bookTitle, 200),
+      chapterTitles: clampStrList(paper.chapterTitles, 40, 200),
+      customPrompt: clampStr(paper.customPrompt, 1500),
+      difficulty: paper.difficulty,
+      durationMinutes: Math.min(360, Math.max(5, Math.round(paper.durationMinutes))),
+      totalMarks: Math.min(500, Math.max(1, Math.round(paper.totalMarks))),
+      instructions: clampStr(paper.instructions, 1500),
+      mcqs: (paper.mcqs ?? []).slice(0, 40),
+      shortQuestions: (paper.shortQuestions ?? []).slice(0, 30),
+      longQuestions: (paper.longQuestions ?? []).slice(0, 20),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await logActivity(
+      userId,
+      'paper_generated',
+      `Generated exam paper: ${clampStr(paper.title, 180)}`,
+      paper.subject,
+      0
+    );
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `examPapers/${id}`);
+  }
+}
+
+export async function updateExamPaperMeta(
+  paperId: string,
+  updates: { title: string; institution: string; instructions: string }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'examPapers', paperId), {
+      title: clampStr(updates.title, 200) || 'Exam Paper',
+      institution: clampStr(updates.institution, 160),
+      instructions: clampStr(updates.instructions, 1500),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `examPapers/${paperId}`);
+  }
+}
+
+export async function deleteExamPaper(paperId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'examPapers', paperId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `examPapers/${paperId}`);
+  }
+}
+
+// --- Admin Operations ---
+export function subscribeManagedAccounts(
+  onData: (accounts: ManagedAccount[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'managedAccounts'),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as ManagedAccount);
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'managedAccounts')
+  );
+}
+
+export async function createManagedAccount(
+  createdBy: string,
+  data: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<string> {
+  const id = makeId('acc');
+  try {
+    await setDoc(doc(db, 'managedAccounts', id), {
+      id,
+      fullName: clampStr(data.fullName, 120) || 'Person',
+      email: clampStr(data.email, 254),
+      studentCode: clampStr(data.studentCode, 40),
+      accessKey: clampStr(data.accessKey, 64),
+      role: data.role,
+      educationLevel: clampStr(data.educationLevel, 60),
+      gradeOrClass: clampStr(data.gradeOrClass, 60),
+      subjects: clampStrList(data.subjects, 20, 80),
+      status: data.status,
+      notes: clampStr(data.notes, 500),
+      lastSeenAt: clampStr(data.lastSeenAt, 40),
+      createdBy,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `managedAccounts/${id}`);
+  }
+}
+
+export async function updateManagedAccount(
+  accountId: string,
+  updates: Omit<ManagedAccount, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'managedAccounts', accountId), {
+      fullName: clampStr(updates.fullName, 120) || 'Person',
+      email: clampStr(updates.email, 254),
+      studentCode: clampStr(updates.studentCode, 40),
+      accessKey: clampStr(updates.accessKey, 64),
+      role: updates.role,
+      educationLevel: clampStr(updates.educationLevel, 60),
+      gradeOrClass: clampStr(updates.gradeOrClass, 60),
+      subjects: clampStrList(updates.subjects, 20, 80),
+      status: updates.status,
+      notes: clampStr(updates.notes, 500),
+      lastSeenAt: clampStr(updates.lastSeenAt, 40),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `managedAccounts/${accountId}`);
+  }
+}
+
+export async function deleteManagedAccount(accountId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'managedAccounts', accountId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `managedAccounts/${accountId}`);
+  }
+}
+
+export function subscribeAllUsersAdmin(onData: (users: UserProfile[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'users'),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as UserProfile);
+      list.sort((a, b) => {
+        const ta = (a.lastLoginAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.lastLoginAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+  );
+}
+
+export async function fetchBookById(bookId: string): Promise<Book | null> {
+  try {
+    const snap = await getDoc(doc(db, 'books', bookId));
+    return snap.exists() ? (snap.data() as Book) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `books/${bookId}`);
+  }
+}
+
+export async function updateUserAccountAdmin(
+  uid: string,
+  updates: {
+    role: 'student' | 'admin';
+    accountStatus: 'active' | 'suspended';
+    loginCount?: number;
+    lastLoginAt?: unknown;
+  }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      role: updates.role,
+      accountStatus: updates.accountStatus,
+      loginCount: typeof updates.loginCount === 'number' ? updates.loginCount : 1,
+      lastLoginAt: updates.lastLoginAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export function subscribeAllBooksAdmin(onData: (books: Book[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'books'),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as Book);
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'books')
+  );
+}
+
+export function subscribeAllExamPapersAdmin(onData: (papers: ExamPaper[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'examPapers'),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as ExamPaper);
+      list.sort((a, b) => {
+        const ta = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'examPapers')
+  );
+}
+
+export function subscribeAllQuizzesAdmin(onData: (quizzes: Quiz[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'quizzes'),
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as Quiz);
+      onData(list);
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'quizzes')
+  );
+}
+
+export function subscribeAllActivityLogsAdmin(onData: (logs: ActivityLog[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'activityLogs'),
     (snap) => {
       const list = snap.docs.map((d) => d.data() as ActivityLog);
       list.sort((a, b) => {

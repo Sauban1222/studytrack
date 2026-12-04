@@ -24,6 +24,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Bootstrapped Admin (verified email check — zero DB reads so safe in list rules)
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'webdeveloper937@gmail.com';
+    }
+
     function isOwner(uid) {
       return isVerifiedUser() && request.auth.uid == uid;
     }
@@ -49,16 +54,17 @@ service cloud.firestore {
       return data.keys().hasAll([
           'uid', 'email', 'fullName', 'educationLevel', 'gradeOrClass',
           'subjects', 'preferredLanguage', 'dailyStudyTargetHours',
-          'learningPreferences', 'onboardingCompleted', 'createdAt', 'updatedAt'
+          'learningPreferences', 'onboardingCompleted', 'role',
+          'accountStatus', 'loginCount', 'lastLoginAt', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'fullName', 'educationLevel', 'gradeOrClass',
           'subjects', 'preferredLanguage', 'dailyStudyTargetHours',
-          'learningPreferences', 'onboardingCompleted', 'createdAt', 'updatedAt'
+          'learningPreferences', 'onboardingCompleted', 'role',
+          'accountStatus', 'loginCount', 'lastLoginAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.uid == userId
-        && data.uid == request.auth.uid
         && isValidString(data.email, 3, 254)
         && isValidString(data.fullName, 1, 120)
         && isValidString(data.educationLevel, 0, 60)
@@ -69,6 +75,74 @@ service cloud.firestore {
         && data.dailyStudyTargetHours >= 0.5 && data.dailyStudyTargetHours <= 16
         && isValidString(data.learningPreferences, 0, 500)
         && data.onboardingCompleted is bool
+        && data.role in ['student', 'admin']
+        && data.accountStatus in ['active', 'suspended']
+        && data.loginCount is int && data.loginCount >= 0 && data.loginCount <= 100000
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidManagedAccount(data, accountId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'email', 'studentCode', 'accessKey', 'role',
+          'educationLevel', 'gradeOrClass', 'subjects', 'status', 'notes',
+          'lastSeenAt', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'email', 'studentCode', 'accessKey', 'role',
+          'educationLevel', 'gradeOrClass', 'subjects', 'status', 'notes',
+          'lastSeenAt', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == accountId
+        && isValidString(data.fullName, 1, 120)
+        && isValidString(data.email, 3, 254)
+        && isValidString(data.studentCode, 0, 40)
+        && isValidString(data.accessKey, 0, 64)
+        && data.role in ['student', 'instructor', 'admin']
+        && isValidString(data.educationLevel, 0, 60)
+        && isValidString(data.gradeOrClass, 0, 60)
+        && isValidStringList(data.subjects, 20)
+        && data.status in ['active', 'pending', 'suspended']
+        && isValidString(data.notes, 0, 500)
+        && isValidString(data.lastSeenAt, 0, 40)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamPaper(data, paperId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'authorName', 'title', 'institution', 'subject',
+          'bookId', 'bookTitle', 'chapterTitles', 'customPrompt', 'difficulty',
+          'durationMinutes', 'totalMarks', 'instructions', 'mcqs',
+          'shortQuestions', 'longQuestions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'authorName', 'title', 'institution', 'subject',
+          'bookId', 'bookTitle', 'chapterTitles', 'customPrompt', 'difficulty',
+          'durationMinutes', 'totalMarks', 'instructions', 'mcqs',
+          'shortQuestions', 'longQuestions', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == paperId
+        && isValidId(data.userId)
+        && isValidString(data.authorName, 0, 120)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.institution, 0, 160)
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidStringList(data.chapterTitles, 40)
+        && isValidString(data.customPrompt, 0, 1500)
+        && data.difficulty in ['easy', 'balanced', 'hard']
+        && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 360
+        && data.totalMarks is int && data.totalMarks >= 1 && data.totalMarks <= 500
+        && isValidString(data.instructions, 0, 1500)
+        && isValidMapList(data.mcqs, 40)
+        && isValidMapList(data.shortQuestions, 30)
+        && isValidMapList(data.longQuestions, 20)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -81,7 +155,8 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'userId', 'title', 'subject', 'author', 'educationLevel',
+          'id', 'userId', 'uploaderName', 'uploaderEmail',
+          'title', 'subject', 'author', 'educationLevel',
           'totalPages', 'fileName', 'fileSizeBytes', 'processingStatus',
           'requiresReview', 'summary', 'chapterCount', 'completedChaptersCount',
           'createdAt', 'updatedAt'
@@ -89,7 +164,6 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == bookId
         && isValidId(data.userId)
-        && data.userId == request.auth.uid
         && isValidString(data.title, 1, 200)
         && isValidString(data.subject, 1, 100)
         && isValidString(data.author, 0, 120)
@@ -122,7 +196,6 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.id == chapterId
         && isValidId(data.userId)
-        && data.userId == request.auth.uid
         && isValidId(data.bookId)
         && data.bookId == bookId
         && data.chapterNumber is int && data.chapterNumber >= 1 && data.chapterNumber <= 500
@@ -431,7 +504,8 @@ service cloud.firestore {
         && data.userId == request.auth.uid
         && data.activityType in [
           'book_uploaded', 'session_completed', 'quiz_completed',
-          'note_generated', 'revision_completed', 'exam_added', 'timetable_generated'
+          'note_generated', 'revision_completed', 'exam_added',
+          'timetable_generated', 'paper_generated', 'login'
         ]
         && isValidString(data.title, 1, 250)
         && isValidString(data.subject, 0, 100)
@@ -445,50 +519,108 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && ((isAdmin() && incoming().role == 'admin') || (!isAdmin() && incoming().role == 'student'))
+        && incoming().accountStatus == 'active'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isOwner(userId)
+        && incoming().updatedAt == request.time
+        && incoming().lastLoginAt == request.time;
+      allow update: if isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && ((!('role' in existing()) && incoming().role == 'student') || ('role' in existing() && incoming().role == existing().role))
+            && ((!('accountStatus' in existing()) && incoming().accountStatus == 'active') || ('accountStatus' in existing() && incoming().accountStatus == existing().accountStatus))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'educationLevel', 'gradeOrClass', 'subjects',
+              'preferredLanguage', 'dailyStudyTargetHours', 'learningPreferences',
+              'onboardingCompleted', 'role', 'accountStatus', 'loginCount', 'lastLoginAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /managedAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(accountId) && isAdmin()
+        && isValidManagedAccount(incoming(), accountId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) && isAdmin()
+        && isValidManagedAccount(incoming(), accountId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'fullName', 'educationLevel', 'gradeOrClass', 'subjects',
-          'preferredLanguage', 'dailyStudyTargetHours', 'learningPreferences',
-          'onboardingCompleted', 'updatedAt'
+          'fullName', 'email', 'studentCode', 'accessKey', 'role',
+          'educationLevel', 'gradeOrClass', 'subjects', 'status',
+          'notes', 'lastSeenAt', 'updatedAt'
         ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if isValidId(accountId) && isAdmin();
+    }
+
+    match /examPapers/{paperId} {
+      allow get: if isValidId(paperId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(paperId) && isVerifiedUser()
+        && isValidExamPaper(incoming(), paperId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(paperId) && isVerifiedUser()
+        && (existing().userId == request.auth.uid || isAdmin())
+        && isValidExamPaper(incoming(), paperId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'institution', 'instructions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(paperId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /books/{bookId} {
-      allow get: if isValidId(bookId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(bookId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(bookId) && isVerifiedUser()
         && isValidBook(incoming(), bookId)
+        && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(bookId) && isVerifiedUser()
-        && existing().userId == request.auth.uid
+        && (existing().userId == request.auth.uid || isAdmin())
         && isValidBook(incoming(), bookId)
         && incoming().id == existing().id
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'author', 'educationLevel', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'author', 'educationLevel', 'uploaderName', 'uploaderEmail', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['processingStatus', 'requiresReview', 'summary', 'chapterCount', 'completedChaptersCount', 'updatedAt'])
         );
-      allow delete: if isValidId(bookId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(bookId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
 
       match /chapters/{chapterId} {
         allow get: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
-          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
-        allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+          && (get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
         allow create: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
           && isValidBookChapter(incoming(), bookId, chapterId)
+          && incoming().userId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
@@ -499,7 +631,7 @@ service cloud.firestore {
           && incoming().bookId == existing().bookId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid
+          && (get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid || isAdmin())
           && (
             incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'confidenceLevel', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly([
@@ -509,24 +641,24 @@ service cloud.firestore {
             ])
           );
         allow delete: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
-          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+          && (get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid || isAdmin());
       }
 
       match /chunks/{chunkId} {
         allow get: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
-          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
-        allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+          && (get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
         allow create: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
           && isValidDocumentChunk(incoming(), bookId, chunkId)
           && incoming().createdAt == request.time
           && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
         allow delete: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
-          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+          && (get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid || isAdmin());
       }
     }
 
     match /availability/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow create: if isValidId(userId) && isOwner(userId)
         && isValidAvailability(incoming(), userId)
         && incoming().createdAt == request.time
@@ -541,12 +673,12 @@ service cloud.firestore {
           'sleepEnd', 'preferredStudyDurationMin', 'breakDurationMin',
           'maxDailyStudyHours', 'preferredStudyTime', 'weeklyHolidays', 'updatedAt'
         ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
 
     match /examinations/{examId} {
-      allow get: if isValidId(examId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(examId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(examId) && isVerifiedUser()
         && isValidExamination(incoming(), examId)
         && incoming().createdAt == request.time
@@ -562,12 +694,12 @@ service cloud.firestore {
           'title', 'subject', 'examDate', 'bookId', 'bookTitle',
           'includedChapterIds', 'includedChapterTitles', 'priority', 'notes', 'updatedAt'
         ]);
-      allow delete: if isValidId(examId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(examId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /timetables/{timetableId} {
-      allow get: if isValidId(timetableId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(timetableId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(timetableId) && isVerifiedUser()
         && isValidTimetable(incoming(), timetableId)
         && incoming().createdAt == request.time
@@ -583,12 +715,12 @@ service cloud.firestore {
           'title', 'feasible', 'conflictExplanation', 'recommendations',
           'totalPlannedMinutes', 'updatedAt'
         ]);
-      allow delete: if isValidId(timetableId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(timetableId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /studySessions/{sessionId} {
-      allow get: if isValidId(sessionId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(sessionId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(sessionId) && isVerifiedUser()
         && isValidStudySession(incoming(), sessionId)
         && incoming().createdAt == request.time
@@ -608,12 +740,12 @@ service cloud.firestore {
             'chapterTitle', 'topic', 'priority', 'status', 'notes', 'updatedAt'
           ])
         );
-      allow delete: if isValidId(sessionId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(sessionId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /quizzes/{quizId} {
-      allow get: if isValidId(quizId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(quizId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(quizId) && isVerifiedUser()
         && isValidQuiz(incoming(), quizId)
         && incoming().status == 'ready'
@@ -630,12 +762,12 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'answers', 'score', 'percentage', 'weakTopics', 'recommendations', 'status', 'updatedAt'
         ]);
-      allow delete: if isValidId(quizId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(quizId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /notes/{noteId} {
-      allow get: if isValidId(noteId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(noteId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(noteId) && isVerifiedUser()
         && isValidNote(incoming(), noteId)
         && incoming().createdAt == request.time
@@ -651,12 +783,12 @@ service cloud.firestore {
           'title', 'contentMarkdown', 'definitions', 'formulas',
           'importantQuestions', 'updatedAt'
         ]);
-      allow delete: if isValidId(noteId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(noteId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /revisionTasks/{taskId} {
-      allow get: if isValidId(taskId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(taskId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(taskId) && isVerifiedUser()
         && isValidRevisionTask(incoming(), taskId)
         && incoming().createdAt == request.time
@@ -672,25 +804,25 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'stage', 'intervalDays', 'dueDate', 'lastQuizScore', 'confidence', 'status', 'updatedAt'
         ]);
-      allow delete: if isValidId(taskId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(taskId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /assistantMessages/{messageId} {
-      allow get: if isValidId(messageId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(messageId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(messageId) && isVerifiedUser()
         && isValidAssistantMessage(incoming(), messageId)
         && incoming().createdAt == request.time;
-      allow delete: if isValidId(messageId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(messageId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /activityLogs/{logId} {
-      allow get: if isValidId(logId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow get: if isValidId(logId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(logId) && isVerifiedUser()
         && isValidActivityLog(incoming(), logId)
         && incoming().createdAt == request.time;
-      allow delete: if isValidId(logId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(logId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
     }
   }
 }

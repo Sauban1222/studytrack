@@ -6,8 +6,12 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Download,
+  FileSpreadsheet,
+  FileText,
   GraduationCap,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   Bar,
@@ -21,17 +25,31 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { useStudyData } from '../hooks/useStudyData';
 import { apiPost } from '../lib/apiClient';
+import { exportExamPaperToPdf, exportNoteToPdf } from '../services/pdfExport';
 import { updateSessionStatus } from '../services/studyDb';
 
 const DAYS_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+function formatLastSeen(ts: unknown): string {
+  const sec = (ts as { seconds?: number } | undefined)?.seconds;
+  if (!sec) return 'Active now';
+  return new Date(sec * 1000).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export default function DashboardPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, isAdmin } = useAuth();
   const {
     books,
     examinations,
     studySessions,
     quizzes,
+    notes,
+    examPapers,
     revisionTasks,
     activityLogs,
     dataReady,
@@ -179,11 +197,21 @@ export default function DashboardPage() {
         <div>
           <p className="text-xs font-medium text-indigo-700 mb-1">
             {profile?.educationLevel || 'Student Workspace'} · Daily Target{' '}
-            <span className="font-mono tabular-nums">{profile?.dailyStudyTargetHours ?? 2}h</span>
+            <span className="font-mono tabular-nums">{profile?.dailyStudyTargetHours ?? 2}h</span> ·{' '}
+            <span className="font-mono tabular-nums">{profile?.loginCount ?? 1}</span> sign-ins
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             Welcome back, {profile?.fullName || user?.displayName || 'Student'}
           </h1>
+          {isAdmin && (
+            <Link
+              to="/app/admin"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 hover:underline mt-2"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Open Admin Control Dashboard →
+            </Link>
+          )}
         </div>
 
         {nextSession ? (
@@ -206,13 +234,22 @@ export default function DashboardPage() {
             </button>
           </div>
         ) : (
-          <Link
-            to="/app/timetable"
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 self-start whitespace-nowrap shrink-0"
-          >
-            <CalendarClock className="w-4 h-4" />
-            Generate Weekly Timetable
-          </Link>
+          <div className="flex flex-wrap gap-2.5 self-start">
+            <Link
+              to="/app/exam-paper"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-indigo-700 bg-white border border-indigo-200 rounded-lg hover:bg-indigo-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Build Exam Paper
+            </Link>
+            <Link
+              to="/app/timetable"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 whitespace-nowrap shrink-0"
+            >
+              <CalendarClock className="w-4 h-4" />
+              Generate Weekly Timetable
+            </Link>
+          </div>
         )}
       </section>
 
@@ -460,24 +497,163 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Recent Activities & AI Recommendations */}
+      {/* Saved Exam Papers, Study Notes & Full Student Record */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6">
-          <h2 className="font-display text-base font-semibold text-slate-900 mb-4">
-            Recent Activities
-          </h2>
-          {activityLogs.length === 0 ? (
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Saved Exam Papers
+              </h2>
+              <p className="text-xs text-slate-500">
+                AI-generated MCQ, short &amp; long question papers
+              </p>
+            </div>
+            <Link to="/app/exam-paper" className="text-xs font-semibold text-indigo-700 hover:underline">
+              Open Builder →
+            </Link>
+          </div>
+          {examPapers.length === 0 ? (
+            <div className="text-sm text-slate-600">
+              <p className="mb-3">No saved exam papers yet. Ask AI to create a custom question paper from your books.</p>
+              <Link
+                to="/app/exam-paper"
+                className="text-xs font-semibold text-indigo-700 hover:underline"
+              >
+                Create Exam Paper →
+              </Link>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200">
+              {examPapers.slice(0, 4).map((p) => (
+                <div key={p.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 truncate">{p.title}</p>
+                    <p className="text-xs text-slate-500 font-mono tabular-nums">
+                      {p.subject} · {p.totalMarks} marks · {p.mcqs.length}M/{p.shortQuestions.length}S/{p.longQuestions.length}L
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => exportExamPaperToPdf(p, false)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-50 shrink-0 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    PDF
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900">
+                Saved Study Notes
+              </h2>
+              <p className="text-xs text-slate-500">
+                {notes.length} saved guide{notes.length === 1 ? '' : 's'} ready for PDF export
+              </p>
+            </div>
+            <Link to="/app/notes" className="text-xs font-semibold text-indigo-700 hover:underline">
+              All Notes
+            </Link>
+          </div>
+          {notes.length === 0 ? (
             <p className="text-sm text-slate-600">
-              Your real-time textbook uploads, completed study sessions, and quiz results will appear
-              here.
+              No notes generated yet. Create short notes or formula sheets from your chapters.
             </p>
           ) : (
             <div className="divide-y divide-slate-200">
-              {activityLogs.slice(0, 6).map((log) => (
+              {notes.slice(0, 4).map((n) => (
+                <div key={n.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900 truncate">{n.title}</p>
+                    <p className="text-xs text-slate-500">
+                      {n.subject} · {n.noteType}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => exportNoteToPdf(n)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 shrink-0 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    PDF
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-3 bg-white border border-slate-200 rounded-xl p-6">
+          <h2 className="font-display text-base font-semibold text-slate-900 mb-3">
+            Student Record Summary
+          </h2>
+          <dl className="space-y-2.5 text-xs">
+            <div className="flex justify-between gap-2 border-b border-slate-100 pb-2">
+              <dt className="text-slate-500">Account Role</dt>
+              <dd className="font-semibold text-slate-900 capitalize">
+                {profile?.role || (isAdmin ? 'admin' : 'student')}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2 border-b border-slate-100 pb-2">
+              <dt className="text-slate-500">Status</dt>
+              <dd className="font-semibold text-emerald-700 capitalize">
+                {profile?.accountStatus || 'active'}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2 border-b border-slate-100 pb-2">
+              <dt className="text-slate-500">Total Sign-Ins</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {profile?.loginCount ?? 1}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2 border-b border-slate-100 pb-2">
+              <dt className="text-slate-500">Last Login</dt>
+              <dd className="font-mono text-slate-700">{formatLastSeen(profile?.lastLoginAt)}</dd>
+            </div>
+            <div className="flex justify-between gap-2 border-b border-slate-100 pb-2">
+              <dt className="text-slate-500">Completed Quizzes</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {completedQuizzes.length}/{quizzes.length}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-slate-500">Study Sessions</dt>
+              <dd className="font-mono tabular-nums font-semibold text-slate-900">
+                {studySessions.filter((s) => s.status === 'completed').length}/{studySessions.length}
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      {/* Recent Activities & AI Recommendations */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-display text-base font-semibold text-slate-900">
+              Complete Activity Log
+            </h2>
+            <span className="text-xs font-mono text-slate-500 tabular-nums">
+              {activityLogs.length} recorded
+            </span>
+          </div>
+          {activityLogs.length === 0 ? (
+            <p className="text-sm text-slate-600">
+              Your real-time sign-ins, textbook uploads, generated exam papers, completed sessions, and quiz results will appear here.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200 max-h-72 overflow-y-auto pr-1">
+              {activityLogs.slice(0, 12).map((log) => (
                 <div key={log.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                   <span className="text-slate-800 truncate">{log.title}</span>
                   <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
-                    {log.subject || 'General'}
+                    {log.subject || log.activityType}
                   </span>
                 </div>
               ))}

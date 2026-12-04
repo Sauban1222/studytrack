@@ -4,6 +4,7 @@ import {
   subscribeActivityLogs,
   subscribeAssistantMessages,
   subscribeAvailability,
+  subscribeExamPapers,
   subscribeExaminations,
   subscribeNotes,
   subscribeQuizzes,
@@ -17,6 +18,7 @@ import type {
   AssistantMessage,
   AvailabilityProfile,
   Book,
+  ExamPaper,
   Examination,
   Note,
   Quiz,
@@ -33,6 +35,7 @@ interface StudyDataContextValue {
   studySessions: StudySession[];
   quizzes: Quiz[];
   notes: Note[];
+  examPapers: ExamPaper[];
   revisionTasks: RevisionTask[];
   assistantMessages: AssistantMessage[];
   activityLogs: ActivityLog[];
@@ -50,6 +53,7 @@ export function StudyDataProvider({ children }: { children: React.ReactNode }) {
   const [studySessions, setStudySessions] = useState<StudySession[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [examPapers, setExamPapers] = useState<ExamPaper[]>([]);
   const [revisionTasks, setRevisionTasks] = useState<RevisionTask[]>([]);
   const [assistantMessages, setAssistantMessages] = useState<AssistantMessage[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
@@ -64,6 +68,7 @@ export function StudyDataProvider({ children }: { children: React.ReactNode }) {
       setStudySessions([]);
       setQuizzes([]);
       setNotes([]);
+      setExamPapers([]);
       setRevisionTasks([]);
       setAssistantMessages([]);
       setActivityLogs([]);
@@ -83,6 +88,7 @@ export function StudyDataProvider({ children }: { children: React.ReactNode }) {
       subscribeStudySessions(uid, setStudySessions),
       subscribeQuizzes(uid, setQuizzes),
       subscribeNotes(uid, setNotes),
+      subscribeExamPapers(uid, setExamPapers),
       subscribeRevisionTasks(uid, setRevisionTasks),
       subscribeAssistantMessages(uid, setAssistantMessages),
       subscribeActivityLogs(uid, setActivityLogs),
@@ -103,6 +109,7 @@ export function StudyDataProvider({ children }: { children: React.ReactNode }) {
         studySessions,
         quizzes,
         notes,
+        examPapers,
         revisionTasks,
         assistantMessages,
         activityLogs,

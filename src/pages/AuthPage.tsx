@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
@@ -7,15 +7,18 @@ export default function AuthPage() {
   const { user, profile, profileLoading, signInWithGoogle, authError } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   useEffect(() => {
     if (!user || profileLoading) return;
+    const redirectParam = searchParams.get('redirect');
+    const safeRedirect = redirectParam && redirectParam.startsWith('/app') ? redirectParam : '/app';
     if (profile?.onboardingCompleted) {
-      navigate('/app', { replace: true });
+      navigate(safeRedirect, { replace: true });
     } else {
       navigate('/onboarding', { replace: true });
     }
-  }, [user, profile, profileLoading, navigate]);
+  }, [user, profile, profileLoading, navigate, searchParams]);
 
   const handleGoogleLogin = async () => {
     setSubmitting(true);

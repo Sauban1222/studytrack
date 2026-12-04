@@ -891,3 +891,195 @@ aiRouter.post('/analytics-recommendations', async (req: AuthRequest, res) => {
     res.status(500).json({ error: message });
   }
 });
+
+const ExamPaperSchema = z.object({
+  title: z.string().max(200).optional().default(''),
+  institution: z.string().max(160).optional().default(''),
+  subject: z.string().min(1).max(100),
+  bookTitle: z.string().max(200).optional().default(''),
+  chapterTitles: z.array(z.string().max(200)).max(40).optional().default([]),
+  customPrompt: z.string().max(1500).optional().default(''),
+  difficulty: z.enum(['easy', 'balanced', 'hard']).default('balanced'),
+  durationMinutes: z.number().int().min(5).max(360).default(90),
+  mcqCount: z.number().int().min(0).max(40).default(10),
+  mcqMarks: z.number().int().min(1).max(10).default(1),
+  shortCount: z.number().int().min(0).max(30).default(5),
+  shortMarks: z.number().int().min(1).max(20).default(3),
+  longCount: z.number().int().min(0).max(20).default(3),
+  longMarks: z.number().int().min(1).max(30).default(10),
+  passages: z.array(z.string()).max(15).optional().default([]),
+  chapterData: z
+    .object({
+      topics: z.array(z.string()).max(80).default([]),
+      definitions: z.array(z.string()).max(80).default([]),
+      formulas: z.array(z.string()).max(80).default([]),
+      potentialQuestions: z.array(z.string()).max(60).default([]),
+    })
+    .optional()
+    .default({ topics: [], definitions: [], formulas: [], potentialQuestions: [] }),
+});
+
+aiRouter.post('/generate-exam-paper', async (req: AuthRequest, res) => {
+  try {
+    const parsed = ExamPaperSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid exam paper request payload.', details: parsed.error.flatten() });
+      return;
+    }
+
+    const data = parsed.data;
+    if (data.mcqCount + data.shortCount + data.longCount < 1 && !data.customPrompt.trim()) {
+      res.status(400).json({ error: 'Select at least one MCQ, short question, or long question (or provide custom instructions).' });
+      return;
+    }
+
+    const result = await generateStructuredJSON<{
+      title: string;
+      instructions: string;
+      mcqs: Array<{
+        number: number;
+        question: string;
+        options: string[];
+        correctAnswer: string;
+        explanation: string;
+        marks: number;
+      }>;
+      shortQuestions: Array<{
+        number: number;
+        question: string;
+        modelAnswer: string;
+        markingPoints: string;
+        marks: number;
+      }>;
+      longQuestions: Array<{
+        number: number;
+        question: string;
+        modelAnswer: string;
+        markingRubric: string;
+        marks: number;
+      }>;
+    }>({
+      systemInstruction: `You are an expert board and university examination setter. Create a formal, balanced, unambiguous examination paper strictly grounded in the provided textbook material and student instructions.
+REQUIREMENTS:
+1. Follow the requested counts and marks unless the student's customPrompt explicitly asks for a different breakdown.
+2. Every MCQ must have exactly 4 distinct options ("options" array length = 4) and "correctAnswer" must match one of the options verbatim.
+3. Short questions should test concise definitions, derivations, conceptual reasoning, or brief calculations with clear markingPoints.
+4. Long questions should test structured problem solving, essays, proofs, or multi-part analysis with a clear markingRubric and thorough modelAnswer.
+5. Do not fabricate page numbers or textbook quotes not present in the supplied passages.`,
+      prompt: JSON.stringify({
+        requestedTitle: data.title || `${data.subject} Examination Paper`,
+        institution: data.institution || 'StudyGenius Academic Assessment',
+        subject: data.subject,
+        bookTitle: data.bookTitle || 'Curriculum Syllabus',
+        chapterTitles: data.chapterTitles,
+        customPrompt: data.customPrompt,
+        difficulty: data.difficulty,
+        durationMinutes: data.durationMinutes,
+        sectionTargets: {
+          sectionA_MCQs: { count: data.mcqCount, marksEach: data.mcqMarks },
+          sectionB_ShortQuestions: { count: data.shortCount, marksEach: data.shortMarks },
+          sectionC_LongQuestions: { count: data.longCount, marksEach: data.longMarks },
+        },
+        chapterData: data.chapterData,
+        textbookPassages: data.passages.join('\n\n').slice(0, 55000),
+      }),
+      schema: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          instructions: { type: Type.STRING },
+          mcqs: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                number: { type: Type.INTEGER },
+                question: { type: Type.STRING },
+                options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                correctAnswer: { type: Type.STRING },
+                explanation: { type: Type.STRING },
+                marks: { type: Type.INTEGER },
+              },
+              required: ['number', 'question', 'options', 'correctAnswer', 'explanation', 'marks'],
+            },
+          },
+          shortQuestions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                number: { type: Type.INTEGER },
+                question: { type: Type.STRING },
+                modelAnswer: { type: Type.STRING },
+                markingPoints: { type: Type.STRING },
+                marks: { type: Type.INTEGER },
+              },
+              required: ['number', 'question', 'modelAnswer', 'markingPoints', 'marks'],
+            },
+          },
+          longQuestions: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                number: { type: Type.INTEGER },
+                question: { type: Type.STRING },
+                modelAnswer: { type: Type.STRING },
+                markingRubric: { type: Type.STRING },
+                marks: { type: Type.INTEGER },
+              },
+              required: ['number', 'question', 'modelAnswer', 'markingRubric', 'marks'],
+            },
+          },
+        },
+        required: ['title', 'instructions', 'mcqs', 'shortQuestions', 'longQuestions'],
+      },
+    });
+
+    const mcqs = (result.mcqs || []).slice(0, 40).map((q, idx) => ({
+      number: q.number || idx + 1,
+      question: q.question,
+      options: (q.options || []).slice(0, 4),
+      correctAnswer: q.correctAnswer,
+      explanation: q.explanation,
+      marks: Math.max(1, Math.min(10, Math.round(q.marks || data.mcqMarks))),
+    }));
+
+    const shortQuestions = (result.shortQuestions || []).slice(0, 30).map((q, idx) => ({
+      number: q.number || idx + 1,
+      question: q.question,
+      modelAnswer: q.modelAnswer,
+      markingPoints: q.markingPoints,
+      marks: Math.max(1, Math.min(20, Math.round(q.marks || data.shortMarks))),
+    }));
+
+    const longQuestions = (result.longQuestions || []).slice(0, 20).map((q, idx) => ({
+      number: q.number || idx + 1,
+      question: q.question,
+      modelAnswer: q.modelAnswer,
+      markingRubric: q.markingRubric,
+      marks: Math.max(1, Math.min(30, Math.round(q.marks || data.longMarks))),
+    }));
+
+    const totalMarks =
+      mcqs.reduce((s, q) => s + q.marks, 0) +
+      shortQuestions.reduce((s, q) => s + q.marks, 0) +
+      longQuestions.reduce((s, q) => s + q.marks, 0);
+
+    res.json({
+      title: result.title || data.title || `${data.subject} Examination Paper`,
+      instructions:
+        result.instructions ||
+        'Attempt all sections carefully. Write clear, legible answers and show full derivations where required.',
+      totalMarks: Math.max(1, totalMarks),
+      mcqs,
+      shortQuestions,
+      longQuestions,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to generate exam paper.';
+    console.error('generate-exam-paper error:', err);
+    res.status(500).json({ error: message });
+  }
+});
+

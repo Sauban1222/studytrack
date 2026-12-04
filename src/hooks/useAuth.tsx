@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -8,11 +8,13 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { ADMIN_EMAIL, recordUserLogin } from '../services/studyDb';
 import type { UserProfile } from '../types/study';
 
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
+  isAdmin: boolean;
   loading: boolean;
   profileLoading: boolean;
   authError: string | null;
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const recordedLoginUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -37,6 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser) {
         setProfile(null);
         setProfileLoading(false);
+        recordedLoginUidRef.current = null;
       }
     });
     return () => unsubscribe();
@@ -50,7 +54,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       doc(db, 'users', user.uid),
       (snap) => {
         if (snap.exists()) {
-          setProfile(snap.data() as UserProfile);
+          const data = snap.data() as UserProfile;
+          setProfile(data);
+          if (recordedLoginUidRef.current !== user.uid) {
+            recordedLoginUidRef.current = user.uid;
+            const createdSec = (data.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+            const justOnboarded =
+              Boolean(data.role) &&
+              Boolean(data.lastLoginAt) &&
+              createdSec > 0 &&
+              Math.abs(Date.now() / 1000 - createdSec) < 5;
+            if (!justOnboarded) {
+              void recordUserLogin(user.uid, user.email || '', data).catch(() => {
+                // Non-fatal if background login update hits transient error
+              });
+            }
+          }
         } else {
           setProfile(null);
         }
@@ -77,14 +96,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    recordedLoginUidRef.current = null;
     await firebaseSignOut(auth);
   };
+
+  const isAdmin = Boolean(
+    user &&
+      (user.email?.toLowerCase() === ADMIN_EMAIL || profile?.role === 'admin')
+  );
 
   return (
     <AuthContext.Provider
       value={{
         user,
         profile,
+        isAdmin,
         loading,
         profileLoading,
         authError,

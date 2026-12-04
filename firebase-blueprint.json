@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Student account profile and academic onboarding preferences.",
+      "description": "Student account profile, academic onboarding preferences, and login activity.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -15,13 +15,77 @@
         "dailyStudyTargetHours": { "type": "number" },
         "learningPreferences": { "type": "string", "maxLength": 500 },
         "onboardingCompleted": { "type": "boolean" },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "loginCount": { "type": "integer" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid", "email", "fullName", "educationLevel", "gradeOrClass",
         "subjects", "preferredLanguage", "dailyStudyTargetHours",
-        "learningPreferences", "onboardingCompleted", "createdAt", "updatedAt"
+        "learningPreferences", "onboardingCompleted", "role",
+        "accountStatus", "loginCount", "lastLoginAt", "createdAt", "updatedAt"
+      ]
+    },
+    "ManagedAccount": {
+      "title": "ManagedAccount",
+      "description": "Admin-provisioned person and login credential record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "studentCode": { "type": "string", "maxLength": 40 },
+        "accessKey": { "type": "string", "maxLength": 64 },
+        "role": { "type": "string", "enum": ["student", "instructor", "admin"] },
+        "educationLevel": { "type": "string", "maxLength": 60 },
+        "gradeOrClass": { "type": "string", "maxLength": 60 },
+        "subjects": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "lastSeenAt": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "fullName", "email", "studentCode", "accessKey", "role",
+        "educationLevel", "gradeOrClass", "subjects", "status", "notes",
+        "lastSeenAt", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "ExamPaper": {
+      "title": "ExamPaper",
+      "description": "AI-generated formal examination paper with MCQs, short questions, long questions, and answer key.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "institution": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "chapterTitles": { "type": "array" },
+        "customPrompt": { "type": "string", "maxLength": 1500 },
+        "difficulty": { "type": "string", "enum": ["easy", "balanced", "hard"] },
+        "durationMinutes": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "instructions": { "type": "string", "maxLength": 1500 },
+        "mcqs": { "type": "array" },
+        "shortQuestions": { "type": "array" },
+        "longQuestions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "authorName", "title", "institution", "subject",
+        "bookId", "bookTitle", "chapterTitles", "customPrompt", "difficulty",
+        "durationMinutes", "totalMarks", "instructions", "mcqs",
+        "shortQuestions", "longQuestions", "createdAt", "updatedAt"
       ]
     },
     "Book": {
@@ -31,6 +95,8 @@
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderName": { "type": "string", "maxLength": 120 },
+        "uploaderEmail": { "type": "string", "maxLength": 254 },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
         "author": { "type": "string", "maxLength": 120 },
@@ -336,7 +402,7 @@
           "enum": [
             "book_uploaded", "session_completed", "quiz_completed",
             "note_generated", "revision_completed", "exam_added",
-            "timetable_generated"
+            "timetable_generated", "paper_generated", "login"
           ]
         },
         "title": { "type": "string", "maxLength": 250 },
@@ -350,19 +416,27 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private student profile and onboarding data owned by userId."
+      "description": "Private student profile, login history, and onboarding data."
+    },
+    "/managedAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ManagedAccount" },
+      "description": "Admin-managed student/person roster and login credential records."
+    },
+    "/examPapers/{paperId}": {
+      "schema": { "$ref": "#/entities/ExamPaper" },
+      "description": "Saved AI-generated formal examination papers with MCQs, short & long questions."
     },
     "/books/{bookId}": {
       "schema": { "$ref": "#/entities/Book" },
-      "description": "Uploaded textbook records owned by userId."
+      "description": "Uploaded textbook records owned by userId and visible to Admin."
     },
     "/books/{bookId}/chapters/{chapterId}": {
       "schema": { "$ref": "#/entities/BookChapter" },
-      "description": "Extracted chapters under a book, inheriting ownership from parent book."
+      "description": "Extracted chapters under a book."
     },
     "/books/{bookId}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/DocumentChunk" },
-      "description": "Extracted textbook text chunks under a book, inheriting ownership from parent book."
+      "description": "Extracted textbook text chunks under a book."
     },
     "/availability/{userId}": {
       "schema": { "$ref": "#/entities/AvailabilityProfile" },

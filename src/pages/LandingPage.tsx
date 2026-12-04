@@ -71,7 +71,13 @@ export default function LandingPage() {
             </a>
           </nav>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-3">
+            <Link
+              to="/app/admin"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition-colors whitespace-nowrap shrink-0"
+            >
+              Admin Dashboard
+            </Link>
             <Link
               to={primaryCtaPath}
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-700 rounded-lg hover:bg-indigo-800 transition-colors whitespace-nowrap shrink-0"
@@ -491,18 +497,19 @@ export default function LandingPage() {
               <div className="p-6 flex flex-col justify-between order-1 md:order-2">
                 <div>
                   <p className="text-xs font-medium text-slate-500 mb-2">
-                    Test Preparation &amp; PDF Notes
+                    Exam Paper Builder &amp; PDF Notes
                   </p>
                   <h3 className="font-display text-xl font-semibold text-slate-900 mb-3">
-                    Formula sheets, mock exams, and printable study packets
+                    Full MCQ, short &amp; long question papers, notes, and printable PDFs
                   </h3>
                   <p className="text-sm text-slate-600 leading-relaxed">
-                    Generate short notes, detailed guides, key definitions, and chapter mock tests,
-                    edit them in place, and export formatted PDFs with page numbers.
+                    Instruct AI to generate custom examination papers with MCQs, short answers, and
+                    long questions alongside answer keys, save them to your archive, and export
+                    formatted PDFs anytime.
                   </p>
                 </div>
                 <p className="text-xs text-slate-500 mt-6">
-                  Source-grounded · Editable markdown · Instant PDF export
+                  Custom paper setter · Saved archive · Instant PDF download
                 </p>
               </div>
             </div>

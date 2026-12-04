@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ClipboardCheck,
   Clock,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -15,16 +16,28 @@ import {
   Menu,
   MessageSquareText,
   RefreshCw,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 
-const NAV_ITEMS = [
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  end?: boolean;
+}
+
+const PLANNING_NAV: NavItem[] = [
   { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/app/library', label: 'My Library', icon: BookOpen },
   { to: '/app/availability', label: 'Availability', icon: Clock },
   { to: '/app/examinations', label: 'Examinations', icon: GraduationCap },
   { to: '/app/timetable', label: 'Smart Timetable', icon: CalendarDays },
+];
+
+const AI_TOOLS_NAV: NavItem[] = [
+  { to: '/app/exam-paper', label: 'Exam Paper Builder', icon: FileSpreadsheet },
   { to: '/app/test-prep', label: 'Test Prep', icon: ClipboardCheck },
   { to: '/app/quizzes', label: 'Quiz Generator', icon: CheckSquare },
   { to: '/app/notes', label: 'AI Notes', icon: FileText },
@@ -33,21 +46,57 @@ const NAV_ITEMS = [
   { to: '/app/analytics', label: 'Analytics', icon: BarChart3 },
 ];
 
+const ADMIN_NAV: NavItem[] = [
+  { to: '/app/admin', label: 'Admin Dashboard', icon: ShieldCheck },
+];
+
 export default function WorkspaceLayout() {
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, isAdmin, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
+  const allItems = [...PLANNING_NAV, ...AI_TOOLS_NAV, ...ADMIN_NAV];
   const currentItem =
-    NAV_ITEMS.find((item) =>
+    allItems.find((item) =>
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)
-    ) || NAV_ITEMS[0];
+    ) || PLANNING_NAV[0];
 
   const handleSignOut = async () => {
     await signOut();
     navigate('/', { replace: true });
   };
+
+  const renderGroup = (title: string, items: NavItem[], closeMobile?: boolean) => (
+    <div className="mb-4 last:mb-0">
+      <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        {title}
+      </p>
+      <div className="space-y-0.5">
+        {items.map((item) => {
+          const Icon = item.icon;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={closeMobile ? () => setMobileNavOpen(false) : undefined}
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-indigo-50 text-indigo-800'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`
+              }
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex">
@@ -60,29 +109,15 @@ export default function WorkspaceLayout() {
           >
             StudyGenius AI
           </Link>
+          {isAdmin && (
+            <span className="text-[11px] font-semibold text-indigo-700">Admin</span>
+          )}
         </div>
 
-        <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-indigo-50 text-indigo-800'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`
-                }
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </NavLink>
-            );
-          })}
+        <nav className="flex-1 p-3 overflow-y-auto">
+          {renderGroup('Administration', ADMIN_NAV)}
+          {renderGroup('Workspace', PLANNING_NAV)}
+          {renderGroup('AI Generators', AI_TOOLS_NAV)}
         </nav>
 
         <div className="p-4 border-t border-slate-200">
@@ -91,7 +126,8 @@ export default function WorkspaceLayout() {
               {profile?.fullName || user?.displayName || 'Student'}
             </p>
             <p className="text-xs text-slate-500 truncate">
-              {profile?.educationLevel || 'Academic Workspace'}
+              {profile?.educationLevel || 'Academic Workspace'} ·{' '}
+              <span className="font-mono tabular-nums">{profile?.loginCount ?? 1}</span> logins
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -134,28 +170,10 @@ export default function WorkspaceLayout() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={({ isActive }) =>
-                      `flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg ${
-                        isActive
-                          ? 'bg-indigo-50 text-indigo-800'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`
-                    }
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
+            <nav className="flex-1 p-3 overflow-y-auto">
+              {renderGroup('Administration', ADMIN_NAV, true)}
+              {renderGroup('Workspace', PLANNING_NAV, true)}
+              {renderGroup('AI Generators', AI_TOOLS_NAV, true)}
             </nav>
             <div className="p-4 border-t border-slate-200">
               <button
@@ -173,7 +191,7 @@ export default function WorkspaceLayout() {
 
       {/* Main Content Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between gap-4">
+        <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between gap-4 print:hidden">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -190,13 +208,27 @@ export default function WorkspaceLayout() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Link
+              to="/app/admin"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 whitespace-nowrap shrink-0"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-700" />
+              Admin Dashboard
+            </Link>
+            <Link
+              to="/app/exam-paper"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-700" />
+              Exam Paper
+            </Link>
             <Link
               to="/app/timetable"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
             >
               <CalendarClock className="w-3.5 h-3.5 text-indigo-700" />
-              View Timetable
+              Timetable
             </Link>
             <Link
               to="/app/library"
@@ -208,7 +240,25 @@ export default function WorkspaceLayout() {
         </header>
 
         <main className="flex-1 p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <Outlet />
+          {profile?.accountStatus === 'suspended' && !isAdmin ? (
+            <div className="bg-white border border-rose-200 rounded-xl p-8 max-w-lg mx-auto mt-10 text-center">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Account Access Paused
+              </h2>
+              <p className="text-sm text-slate-600 mt-2">
+                Your student workspace access has been paused by an administrator. Please contact your institution administrator to restore access.
+              </p>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="mt-5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <Outlet />
+          )}
         </main>
       </div>
     </div>

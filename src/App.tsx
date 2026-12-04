@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { StudyDataProvider } from './hooks/useStudyData';
@@ -18,9 +18,12 @@ import NotesPage from './features/notes/NotesPage';
 import RevisionPage from './features/revision/RevisionPage';
 import AssistantPage from './features/assistant/AssistantPage';
 import AnalyticsPage from './features/analytics/AnalyticsPage';
+import ExamPaperPage from './features/exam-paper/ExamPaperPage';
+import AdminPage from './features/admin/AdminPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading, profileLoading, profile } = useAuth();
+  const location = useLocation();
 
   if (loading || profileLoading) {
     return (
@@ -31,10 +34,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!user) {
-    return <Navigate to="/auth" replace />;
+    const target = encodeURIComponent(location.pathname + location.search);
+    return <Navigate to={`/auth?redirect=${target}`} replace />;
   }
 
-  if (!profile?.onboardingCompleted && window.location.pathname !== '/onboarding') {
+  if (!profile?.onboardingCompleted && location.pathname !== '/onboarding') {
     return <Navigate to="/onboarding" replace />;
   }
 
@@ -87,11 +91,13 @@ export default function App() {
                 <Route path="examinations" element={<ExaminationsPage />} />
                 <Route path="timetable" element={<TimetablePage />} />
                 <Route path="test-prep" element={<TestPrepPage />} />
+                <Route path="exam-paper" element={<ExamPaperPage />} />
                 <Route path="quizzes" element={<QuizzesPage />} />
                 <Route path="notes" element={<NotesPage />} />
                 <Route path="revision" element={<RevisionPage />} />
                 <Route path="assistant" element={<AssistantPage />} />
                 <Route path="analytics" element={<AnalyticsPage />} />
+                <Route path="admin" element={<AdminPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

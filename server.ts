@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { aiRouter } from './src/server/aiRoutes.ts';
+import { adminAuthRouter } from './src/server/adminAuthRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,6 +27,7 @@ async function startServer() {
   });
 
   app.use('/api/ai', aiRouter);
+  app.use('/api/admin-auth', adminAuthRouter);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
