@@ -1,0 +1,404 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student account profile and academic onboarding preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "educationLevel": { "type": "string", "maxLength": 60 },
+        "gradeOrClass": { "type": "string", "maxLength": 60 },
+        "subjects": { "type": "array" },
+        "preferredLanguage": { "type": "string", "maxLength": 40 },
+        "dailyStudyTargetHours": { "type": "number" },
+        "learningPreferences": { "type": "string", "maxLength": 500 },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "email", "fullName", "educationLevel", "gradeOrClass",
+        "subjects", "preferredLanguage", "dailyStudyTargetHours",
+        "learningPreferences", "onboardingCompleted", "createdAt", "updatedAt"
+      ]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Uploaded textbook, syllabus, or study document metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "author": { "type": "string", "maxLength": 120 },
+        "educationLevel": { "type": "string", "maxLength": 60 },
+        "totalPages": { "type": "integer" },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileSizeBytes": { "type": "integer" },
+        "processingStatus": { "type": "string", "enum": ["processing", "ready", "needs_review", "failed"] },
+        "requiresReview": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "chapterCount": { "type": "integer" },
+        "completedChaptersCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "title", "subject", "author", "educationLevel",
+        "totalPages", "fileName", "fileSizeBytes", "processingStatus",
+        "requiresReview", "summary", "chapterCount", "completedChaptersCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "BookChapter": {
+      "title": "BookChapter",
+      "description": "Extracted chapter structure, topics, definitions, formulas, and concepts from a book.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterNumber": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "pageRange": { "type": "string", "maxLength": 40 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "estimatedMinutes": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "confidenceLevel": { "type": "integer" },
+        "topics": { "type": "array" },
+        "definitions": { "type": "array" },
+        "formulas": { "type": "array" },
+        "keyConcepts": { "type": "array" },
+        "examples": { "type": "array" },
+        "diagramRefs": { "type": "array" },
+        "potentialQuestions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "bookId", "chapterNumber", "title", "pageRange",
+        "difficulty", "estimatedMinutes", "completed", "confidenceLevel",
+        "topics", "definitions", "formulas", "keyConcepts", "examples",
+        "diagramRefs", "potentialQuestions", "createdAt", "updatedAt"
+      ]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Extracted textbook passage chunk linked to source page numbers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chunkIndex": { "type": "integer" },
+        "pageStart": { "type": "integer" },
+        "pageEnd": { "type": "integer" },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 32000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "bookId", "chunkIndex", "pageStart",
+        "pageEnd", "chapterTitle", "content", "createdAt"
+      ]
+    },
+    "AvailabilityProfile": {
+      "title": "AvailabilityProfile",
+      "description": "Student weekly study availability, constraints, and break settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weeklySlots": { "type": "object" },
+        "schoolHoursStart": { "type": "string", "maxLength": 10 },
+        "schoolHoursEnd": { "type": "string", "maxLength": 10 },
+        "sleepStart": { "type": "string", "maxLength": 10 },
+        "sleepEnd": { "type": "string", "maxLength": 10 },
+        "preferredStudyDurationMin": { "type": "integer" },
+        "breakDurationMin": { "type": "integer" },
+        "maxDailyStudyHours": { "type": "number" },
+        "preferredStudyTime": { "type": "string", "enum": ["morning", "afternoon", "evening", "night", "flexible"] },
+        "weeklyHolidays": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "weeklySlots", "schoolHoursStart", "schoolHoursEnd",
+        "sleepStart", "sleepEnd", "preferredStudyDurationMin",
+        "breakDurationMin", "maxDailyStudyHours", "preferredStudyTime",
+        "weeklyHolidays", "createdAt", "updatedAt"
+      ]
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Upcoming examination record linked to books and chapters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "examDate": { "type": "string", "maxLength": 20 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "includedChapterIds": { "type": "array" },
+        "includedChapterTitles": { "type": "array" },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "title", "subject", "examDate", "bookId", "bookTitle",
+        "includedChapterIds", "includedChapterTitles", "priority", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Timetable": {
+      "title": "Timetable",
+      "description": "AI-generated personalized weekly study plan metadata and feasibility analysis.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "weekStartDate": { "type": "string", "maxLength": 20 },
+        "feasible": { "type": "boolean" },
+        "conflictExplanation": { "type": "string", "maxLength": 3000 },
+        "recommendations": { "type": "array" },
+        "totalPlannedMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "title", "weekStartDate", "feasible",
+        "conflictExplanation", "recommendations", "totalPlannedMinutes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Individual study, break, revision, or practice slot in a student timetable.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timetableId": { "type": "string", "maxLength": 128 },
+        "dayOfWeek": { "type": "string", "maxLength": 20 },
+        "date": { "type": "string", "maxLength": 20 },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "durationMinutes": { "type": "integer" },
+        "sessionType": { "type": "string", "enum": ["study", "break", "revision", "practice"] },
+        "subject": { "type": "string", "maxLength": 100 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "topic": { "type": "string", "maxLength": 250 },
+        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["planned", "completed", "missed", "skipped", "rescheduled"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "timetableId", "dayOfWeek", "date", "startTime",
+        "endTime", "durationMinutes", "sessionType", "subject", "bookId",
+        "bookTitle", "chapterId", "chapterTitle", "topic", "priority",
+        "status", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Chapter-specific AI-generated quiz and student attempt results.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "maxLength": 100 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "topic": { "type": "string", "maxLength": 200 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "questionCount": { "type": "integer" },
+        "timedMinutes": { "type": "integer" },
+        "questions": { "type": "array" },
+        "answers": { "type": "array" },
+        "score": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "percentage": { "type": "number" },
+        "weakTopics": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "status": { "type": "string", "enum": ["ready", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "subject", "bookId", "bookTitle", "chapterId",
+        "chapterTitle", "topic", "difficulty", "questionCount", "timedMinutes",
+        "questions", "answers", "score", "totalQuestions", "percentage",
+        "weakTopics", "recommendations", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "AI-generated and student-editable study notes, formula sheets, and test prep guides.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "noteType": { "type": "string", "enum": ["short", "detailed", "summary", "definitions", "formulas", "questions", "last_minute", "test_prep"] },
+        "subject": { "type": "string", "maxLength": 100 },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 200 },
+        "learningLevel": { "type": "string", "maxLength": 60 },
+        "language": { "type": "string", "maxLength": 40 },
+        "examFocused": { "type": "boolean" },
+        "contentMarkdown": { "type": "string", "maxLength": 48000 },
+        "definitions": { "type": "array" },
+        "formulas": { "type": "array" },
+        "importantQuestions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "noteType", "subject", "bookId", "bookTitle",
+        "chapterId", "chapterTitle", "title", "learningLevel", "language",
+        "examFocused", "contentMarkdown", "definitions", "formulas",
+        "importantQuestions", "createdAt", "updatedAt"
+      ]
+    },
+    "RevisionTask": {
+      "title": "RevisionTask",
+      "description": "Spaced-repetition revision task scheduled from chapter completion and quiz score.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "chapterId": { "type": "string", "maxLength": 128 },
+        "chapterTitle": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "stage": { "type": "integer" },
+        "intervalDays": { "type": "integer" },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "lastQuizScore": { "type": "number" },
+        "confidence": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "bookId", "bookTitle", "chapterId", "chapterTitle",
+        "subject", "stage", "intervalDays", "dueDate", "difficulty",
+        "lastQuizScore", "confidence", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Textbook-grounded educational AI assistant conversation message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "maxLength": 16000 },
+        "citations": { "type": "array" },
+        "generalKnowledgeNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "bookId", "bookTitle", "role",
+        "content", "citations", "generalKnowledgeNote", "createdAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Persisted student learning activity event for dashboard and analytics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activityType": {
+          "type": "string",
+          "enum": [
+            "book_uploaded", "session_completed", "quiz_completed",
+            "note_generated", "revision_completed", "exam_added",
+            "timetable_generated"
+          ]
+        },
+        "title": { "type": "string", "maxLength": 250 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "minutesSpent": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "activityType", "title", "subject", "minutesSpent", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile and onboarding data owned by userId."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Uploaded textbook records owned by userId."
+    },
+    "/books/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/BookChapter" },
+      "description": "Extracted chapters under a book, inheriting ownership from parent book."
+    },
+    "/books/{bookId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DocumentChunk" },
+      "description": "Extracted textbook text chunks under a book, inheriting ownership from parent book."
+    },
+    "/availability/{userId}": {
+      "schema": { "$ref": "#/entities/AvailabilityProfile" },
+      "description": "Student weekly availability slots and study constraints."
+    },
+    "/examinations/{examId}": {
+      "schema": { "$ref": "#/entities/Examination" },
+      "description": "Upcoming examinations owned by userId."
+    },
+    "/timetables/{timetableId}": {
+      "schema": { "$ref": "#/entities/Timetable" },
+      "description": "Generated study timetables owned by userId."
+    },
+    "/studySessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Individual study sessions owned by userId."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Chapter-specific quizzes and attempts owned by userId."
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Saved notes, formula sheets, and test preparation guides owned by userId."
+    },
+    "/revisionTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/RevisionTask" },
+      "description": "Spaced-repetition revision tasks owned by userId."
+    },
+    "/assistantMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "AI Study Assistant messages grounded in uploaded textbooks."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Learning activity events for dashboard and analytics."
+    }
+  }
+}

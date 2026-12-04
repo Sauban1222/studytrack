@@ -1,0 +1,8 @@
+{
+  "name": "StudyGenius AI",
+  "description": "Your Books. Your Schedule. Your Success. AI-powered personalized study planning, textbook analysis, smart timetables, quizzes, notes, and exam preparation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,696 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'educationLevel', 'gradeOrClass',
+          'subjects', 'preferredLanguage', 'dailyStudyTargetHours',
+          'learningPreferences', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'educationLevel', 'gradeOrClass',
+          'subjects', 'preferredLanguage', 'dailyStudyTargetHours',
+          'learningPreferences', 'onboardingCompleted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidString(data.email, 3, 254)
+        && isValidString(data.fullName, 1, 120)
+        && isValidString(data.educationLevel, 0, 60)
+        && isValidString(data.gradeOrClass, 0, 60)
+        && isValidStringList(data.subjects, 20)
+        && isValidString(data.preferredLanguage, 1, 40)
+        && (data.dailyStudyTargetHours is int || data.dailyStudyTargetHours is float)
+        && data.dailyStudyTargetHours >= 0.5 && data.dailyStudyTargetHours <= 16
+        && isValidString(data.learningPreferences, 0, 500)
+        && data.onboardingCompleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBook(data, bookId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'subject', 'author', 'educationLevel',
+          'totalPages', 'fileName', 'fileSizeBytes', 'processingStatus',
+          'requiresReview', 'summary', 'chapterCount', 'completedChaptersCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'subject', 'author', 'educationLevel',
+          'totalPages', 'fileName', 'fileSizeBytes', 'processingStatus',
+          'requiresReview', 'summary', 'chapterCount', 'completedChaptersCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == bookId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.author, 0, 120)
+        && isValidString(data.educationLevel, 0, 60)
+        && data.totalPages is int && data.totalPages >= 1 && data.totalPages <= 10000
+        && isValidString(data.fileName, 1, 200)
+        && data.fileSizeBytes is int && data.fileSizeBytes >= 1 && data.fileSizeBytes <= 104857600
+        && data.processingStatus in ['processing', 'ready', 'needs_review', 'failed']
+        && data.requiresReview is bool
+        && isValidString(data.summary, 0, 4000)
+        && data.chapterCount is int && data.chapterCount >= 0 && data.chapterCount <= 500
+        && data.completedChaptersCount is int && data.completedChaptersCount >= 0 && data.completedChaptersCount <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookChapter(data, bookId, chapterId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'bookId', 'chapterNumber', 'title', 'pageRange',
+          'difficulty', 'estimatedMinutes', 'completed', 'confidenceLevel',
+          'topics', 'definitions', 'formulas', 'keyConcepts', 'examples',
+          'diagramRefs', 'potentialQuestions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'bookId', 'chapterNumber', 'title', 'pageRange',
+          'difficulty', 'estimatedMinutes', 'completed', 'confidenceLevel',
+          'topics', 'definitions', 'formulas', 'keyConcepts', 'examples',
+          'diagramRefs', 'potentialQuestions', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == chapterId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.bookId)
+        && data.bookId == bookId
+        && data.chapterNumber is int && data.chapterNumber >= 1 && data.chapterNumber <= 500
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.pageRange, 0, 40)
+        && data.difficulty in ['easy', 'medium', 'hard']
+        && data.estimatedMinutes is int && data.estimatedMinutes >= 10 && data.estimatedMinutes <= 1200
+        && data.completed is bool
+        && data.confidenceLevel is int && data.confidenceLevel >= 1 && data.confidenceLevel <= 5
+        && isValidStringList(data.topics, 40)
+        && isValidStringList(data.definitions, 40)
+        && isValidStringList(data.formulas, 40)
+        && isValidStringList(data.keyConcepts, 40)
+        && isValidStringList(data.examples, 30)
+        && isValidStringList(data.diagramRefs, 30)
+        && isValidStringList(data.potentialQuestions, 30)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentChunk(data, bookId, chunkId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'bookId', 'chunkIndex', 'pageStart',
+          'pageEnd', 'chapterTitle', 'content', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'bookId', 'chunkIndex', 'pageStart',
+          'pageEnd', 'chapterTitle', 'content', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == chunkId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.bookId)
+        && data.bookId == bookId
+        && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 2000
+        && data.pageStart is int && data.pageStart >= 1 && data.pageStart <= 10000
+        && data.pageEnd is int && data.pageEnd >= 1 && data.pageEnd <= 10000
+        && isValidString(data.chapterTitle, 0, 200)
+        && isValidString(data.content, 1, 32000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAvailability(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'weeklySlots', 'schoolHoursStart', 'schoolHoursEnd',
+          'sleepStart', 'sleepEnd', 'preferredStudyDurationMin',
+          'breakDurationMin', 'maxDailyStudyHours', 'preferredStudyTime',
+          'weeklyHolidays', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'weeklySlots', 'schoolHoursStart', 'schoolHoursEnd',
+          'sleepStart', 'sleepEnd', 'preferredStudyDurationMin',
+          'breakDurationMin', 'maxDailyStudyHours', 'preferredStudyTime',
+          'weeklyHolidays', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.weeklySlots is map
+        && data.weeklySlots.keys().hasOnly([
+          'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+        ])
+        && isValidString(data.schoolHoursStart, 0, 10)
+        && isValidString(data.schoolHoursEnd, 0, 10)
+        && isValidString(data.sleepStart, 0, 10)
+        && isValidString(data.sleepEnd, 0, 10)
+        && data.preferredStudyDurationMin is int && data.preferredStudyDurationMin >= 15 && data.preferredStudyDurationMin <= 240
+        && data.breakDurationMin is int && data.breakDurationMin >= 5 && data.breakDurationMin <= 60
+        && (data.maxDailyStudyHours is int || data.maxDailyStudyHours is float)
+        && data.maxDailyStudyHours >= 1 && data.maxDailyStudyHours <= 16
+        && data.preferredStudyTime in ['morning', 'afternoon', 'evening', 'night', 'flexible']
+        && isValidStringList(data.weeklyHolidays, 7)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamination(data, examId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'subject', 'examDate', 'bookId', 'bookTitle',
+          'includedChapterIds', 'includedChapterTitles', 'priority', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'subject', 'examDate', 'bookId', 'bookTitle',
+          'includedChapterIds', 'includedChapterTitles', 'priority', 'notes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == examId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.examDate, 8, 20)
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidStringList(data.includedChapterIds, 50)
+        && isValidStringList(data.includedChapterTitles, 50)
+        && data.priority in ['high', 'medium', 'low']
+        && isValidString(data.notes, 0, 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimetable(data, timetableId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'weekStartDate', 'feasible',
+          'conflictExplanation', 'recommendations', 'totalPlannedMinutes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'title', 'weekStartDate', 'feasible',
+          'conflictExplanation', 'recommendations', 'totalPlannedMinutes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == timetableId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.weekStartDate, 8, 20)
+        && data.feasible is bool
+        && isValidString(data.conflictExplanation, 0, 3000)
+        && isValidStringList(data.recommendations, 20)
+        && data.totalPlannedMinutes is int && data.totalPlannedMinutes >= 0 && data.totalPlannedMinutes <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudySession(data, sessionId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'timetableId', 'dayOfWeek', 'date', 'startTime',
+          'endTime', 'durationMinutes', 'sessionType', 'subject', 'bookId',
+          'bookTitle', 'chapterId', 'chapterTitle', 'topic', 'priority',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'timetableId', 'dayOfWeek', 'date', 'startTime',
+          'endTime', 'durationMinutes', 'sessionType', 'subject', 'bookId',
+          'bookTitle', 'chapterId', 'chapterTitle', 'topic', 'priority',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == sessionId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.timetableId, 0, 128)
+        && isValidString(data.dayOfWeek, 3, 20)
+        && isValidString(data.date, 8, 20)
+        && isValidString(data.startTime, 4, 10)
+        && isValidString(data.endTime, 4, 10)
+        && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 480
+        && data.sessionType in ['study', 'break', 'revision', 'practice']
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidString(data.chapterId, 0, 128)
+        && isValidString(data.chapterTitle, 0, 200)
+        && isValidString(data.topic, 0, 250)
+        && data.priority in ['high', 'medium', 'low']
+        && data.status in ['planned', 'completed', 'missed', 'skipped', 'rescheduled']
+        && isValidString(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuiz(data, quizId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'subject', 'bookId', 'bookTitle', 'chapterId',
+          'chapterTitle', 'topic', 'difficulty', 'questionCount', 'timedMinutes',
+          'questions', 'answers', 'score', 'totalQuestions', 'percentage',
+          'weakTopics', 'recommendations', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'subject', 'bookId', 'bookTitle', 'chapterId',
+          'chapterTitle', 'topic', 'difficulty', 'questionCount', 'timedMinutes',
+          'questions', 'answers', 'score', 'totalQuestions', 'percentage',
+          'weakTopics', 'recommendations', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == quizId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidString(data.chapterId, 0, 128)
+        && isValidString(data.chapterTitle, 0, 200)
+        && isValidString(data.topic, 0, 200)
+        && data.difficulty in ['easy', 'medium', 'hard']
+        && data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 30
+        && data.timedMinutes is int && data.timedMinutes >= 0 && data.timedMinutes <= 180
+        && isValidMapList(data.questions, 30)
+        && isValidMapList(data.answers, 30)
+        && data.score is int && data.score >= 0 && data.score <= 30
+        && data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 30
+        && (data.percentage is int || data.percentage is float)
+        && data.percentage >= 0 && data.percentage <= 100
+        && isValidStringList(data.weakTopics, 20)
+        && isValidStringList(data.recommendations, 20)
+        && data.status in ['ready', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data, noteId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'noteType', 'subject', 'bookId', 'bookTitle',
+          'chapterId', 'chapterTitle', 'title', 'learningLevel', 'language',
+          'examFocused', 'contentMarkdown', 'definitions', 'formulas',
+          'importantQuestions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'noteType', 'subject', 'bookId', 'bookTitle',
+          'chapterId', 'chapterTitle', 'title', 'learningLevel', 'language',
+          'examFocused', 'contentMarkdown', 'definitions', 'formulas',
+          'importantQuestions', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == noteId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.noteType in ['short', 'detailed', 'summary', 'definitions', 'formulas', 'questions', 'last_minute', 'test_prep']
+        && isValidString(data.subject, 1, 100)
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidString(data.chapterId, 0, 128)
+        && isValidString(data.chapterTitle, 0, 200)
+        && isValidString(data.title, 1, 200)
+        && isValidString(data.learningLevel, 1, 60)
+        && isValidString(data.language, 1, 40)
+        && data.examFocused is bool
+        && isValidString(data.contentMarkdown, 1, 48000)
+        && isValidStringList(data.definitions, 40)
+        && isValidStringList(data.formulas, 40)
+        && isValidStringList(data.importantQuestions, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRevisionTask(data, taskId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'bookId', 'bookTitle', 'chapterId', 'chapterTitle',
+          'subject', 'stage', 'intervalDays', 'dueDate', 'difficulty',
+          'lastQuizScore', 'confidence', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'bookId', 'bookTitle', 'chapterId', 'chapterTitle',
+          'subject', 'stage', 'intervalDays', 'dueDate', 'difficulty',
+          'lastQuizScore', 'confidence', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == taskId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && isValidString(data.chapterId, 0, 128)
+        && isValidString(data.chapterTitle, 0, 200)
+        && isValidString(data.subject, 1, 100)
+        && data.stage is int && data.stage >= 1 && data.stage <= 6
+        && data.intervalDays is int && data.intervalDays >= 1 && data.intervalDays <= 60
+        && isValidString(data.dueDate, 8, 20)
+        && data.difficulty in ['easy', 'medium', 'hard']
+        && (data.lastQuizScore is int || data.lastQuizScore is float)
+        && data.lastQuizScore >= 0 && data.lastQuizScore <= 100
+        && data.confidence is int && data.confidence >= 1 && data.confidence <= 5
+        && data.status in ['pending', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssistantMessage(data, messageId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'bookId', 'bookTitle', 'role',
+          'content', 'citations', 'generalKnowledgeNote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'bookId', 'bookTitle', 'role',
+          'content', 'citations', 'generalKnowledgeNote', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == messageId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidString(data.bookId, 0, 128)
+        && isValidString(data.bookTitle, 0, 200)
+        && data.role in ['user', 'assistant']
+        && isValidString(data.content, 1, 16000)
+        && isValidStringList(data.citations, 15)
+        && isValidString(data.generalKnowledgeNote, 0, 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'activityType', 'title', 'subject', 'minutesSpent', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'activityType', 'title', 'subject', 'minutesSpent', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == logId
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.activityType in [
+          'book_uploaded', 'session_completed', 'quiz_completed',
+          'note_generated', 'revision_completed', 'exam_added', 'timetable_generated'
+        ]
+        && isValidString(data.title, 1, 250)
+        && isValidString(data.subject, 0, 100)
+        && data.minutesSpent is int && data.minutesSpent >= 0 && data.minutesSpent <= 600
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'educationLevel', 'gradeOrClass', 'subjects',
+          'preferredLanguage', 'dailyStudyTargetHours', 'learningPreferences',
+          'onboardingCompleted', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(bookId) && isVerifiedUser()
+        && isValidBook(incoming(), bookId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(bookId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidBook(incoming(), bookId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'author', 'educationLevel', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['processingStatus', 'requiresReview', 'summary', 'chapterCount', 'completedChaptersCount', 'updatedAt'])
+        );
+      allow delete: if isValidId(bookId) && isVerifiedUser() && existing().userId == request.auth.uid;
+
+      match /chapters/{chapterId} {
+        allow get: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
+          && isValidBookChapter(incoming(), bookId, chapterId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+        allow update: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
+          && isValidBookChapter(incoming(), bookId, chapterId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'confidenceLevel', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'chapterNumber', 'title', 'pageRange', 'difficulty', 'estimatedMinutes',
+              'topics', 'definitions', 'formulas', 'keyConcepts', 'examples',
+              'diagramRefs', 'potentialQuestions', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(bookId) && isValidId(chapterId) && isVerifiedUser()
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+      }
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+        allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
+          && isValidDocumentChunk(incoming(), bookId, chunkId)
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+        allow delete: if isValidId(bookId) && isValidId(chunkId) && isVerifiedUser()
+          && get(/databases/$(database)/documents/books/$(bookId)).data.userId == request.auth.uid;
+      }
+    }
+
+    match /availability/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidAvailability(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidAvailability(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'weeklySlots', 'schoolHoursStart', 'schoolHoursEnd', 'sleepStart',
+          'sleepEnd', 'preferredStudyDurationMin', 'breakDurationMin',
+          'maxDailyStudyHours', 'preferredStudyTime', 'weeklyHolidays', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /examinations/{examId} {
+      allow get: if isValidId(examId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(examId) && isVerifiedUser()
+        && isValidExamination(incoming(), examId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(examId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidExamination(incoming(), examId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subject', 'examDate', 'bookId', 'bookTitle',
+          'includedChapterIds', 'includedChapterTitles', 'priority', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(examId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /timetables/{timetableId} {
+      allow get: if isValidId(timetableId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(timetableId) && isVerifiedUser()
+        && isValidTimetable(incoming(), timetableId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(timetableId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidTimetable(incoming(), timetableId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'feasible', 'conflictExplanation', 'recommendations',
+          'totalPlannedMinutes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(timetableId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /studySessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(sessionId) && isVerifiedUser()
+        && isValidStudySession(incoming(), sessionId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidStudySession(incoming(), sessionId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'dayOfWeek', 'date', 'startTime', 'endTime', 'durationMinutes',
+            'sessionType', 'subject', 'bookId', 'bookTitle', 'chapterId',
+            'chapterTitle', 'topic', 'priority', 'status', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(sessionId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(quizId) && isVerifiedUser()
+        && isValidQuiz(incoming(), quizId)
+        && incoming().status == 'ready'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(quizId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && existing().status != 'completed'
+        && isValidQuiz(incoming(), quizId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'answers', 'score', 'percentage', 'weakTopics', 'recommendations', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(quizId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(noteId) && isVerifiedUser()
+        && isValidNote(incoming(), noteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(noteId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && isValidNote(incoming(), noteId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'contentMarkdown', 'definitions', 'formulas',
+          'importantQuestions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(noteId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /revisionTasks/{taskId} {
+      allow get: if isValidId(taskId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(taskId) && isVerifiedUser()
+        && isValidRevisionTask(incoming(), taskId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(taskId) && isVerifiedUser()
+        && existing().userId == request.auth.uid
+        && existing().status != 'completed'
+        && isValidRevisionTask(incoming(), taskId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'stage', 'intervalDays', 'dueDate', 'lastQuizScore', 'confidence', 'status', 'updatedAt'
+        ]);
+      allow delete: if isValidId(taskId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /assistantMessages/{messageId} {
+      allow get: if isValidId(messageId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(messageId) && isVerifiedUser()
+        && isValidAssistantMessage(incoming(), messageId)
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(messageId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow create: if isValidId(logId) && isVerifiedUser()
+        && isValidActivityLog(incoming(), logId)
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(logId) && isVerifiedUser() && existing().userId == request.auth.uid;
+    }
+  }
+}
